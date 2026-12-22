@@ -39,7 +39,7 @@ with NexCloud() as client:
   A startup failure triggers a stop request. Generation uses the client's HTTP timeout.
 - Pass chat options directly or in `extra_body`. For example, use `response_format` for structured replies.
   Read token counts from `reply.usage`. A stream may include a final usage chunk with no choices.
-- Each run reserves balance and bills for tokens. The default idle timeout is 120 seconds.
+- Each run reserves balance and bills for tokens (or by time: see below). The default idle timeout is 120 seconds.
   `max_hours` (default 1) limits **each run**. After expiry the next request can start a new run with a
   new balance hold. The SDK can queue a prompt while the model loads. It only resubmits after confirmed
   withdrawal of an unclaimed request or a pre-dispatch rejection by an expired run. A network failure or interrupted stream propagates to the caller.
@@ -53,7 +53,7 @@ a fine-tune right after training, and download it (checkpoints.md) only when it 
 7 days after training. `--job rl_.../<name>` serves what an RL run saved under a name (serverless-rl.md, "Saves during
 a run"), also while that run is still open. Billed by its tokens, like an RL run's sampling: prompt tokens read, cached prompt tokens and
 generated tokens, at the model's `token_prices` (`inference start` without `--yes` prints them; an answer's `usage`
-names its cached prompt tokens); loading the model and idle time are not billed. `nextron-cloud jobs billing inf_...`
+names its cached prompt tokens); loading the model is not billed, and idle time only when the run is charged by time (serverless-rl.md, "Start and stop"). `nextron-cloud jobs billing inf_...`
 (`jobs.billing(id)` in Python) shows what the run holds and, once it has ended, what it was charged. A run stops itself after `--max-hours`, or
 after `--idle-timeout` seconds without a request (default 1800).
 
@@ -130,4 +130,4 @@ client.inference.stop(run.id)
 ```
 
 Reuse `media` for every run of the same set. Without it, each run uploads its files as a dataset of its own
-(`images of inf_...`), deleted once the run has ended; it counts toward the 50 datasets an account keeps meanwhile.
+(`images of inf_...`), deleted once the run has ended; it counts toward the 200 datasets an account keeps meanwhile.

@@ -1,6 +1,7 @@
 """Answer the same prompts with a fine-tuned checkpoint and its base model, side by side.
 
-Serve both with vLLM (or any OpenAI-compatible server) on a GPU machine first:
+Serve both with vLLM (or any OpenAI-compatible server) on a GPU machine first. vLLM takes a full model directory: merge
+a checkpoint that holds LoRA adapters alone first (skills/nextron-cloud/references/checkpoints.md, "Load a LoRA adapter").
 
     vllm serve checkpoints/job_... --served-model-name ft --port 8000
     vllm serve <base model> --served-model-name base --port 8001

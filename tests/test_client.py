@@ -247,6 +247,24 @@ def test_cli_create_without_yes_only_estimates(make_client, monkeypatch, capsys)
     assert json.loads(capsys.readouterr().out)["estimate"]["credits"] == 1
 
 
+def test_estimate_reads_the_config_and_is_none_on_a_service_without_it(make_client):
+    priced = {"metered": True, "tokens": 1, "price_per_mtok": 100, "credits": 1, "balance": 5, "enough": True}
+    config = '{\n  "engine": {\n    "max_grad_norm": 1.0\n  }\n}'
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path, request.url.query, body(request)))
+        return httpx.Response(200, json=priced | ({"config": config, "config_layout": "1x8-h100"} if len(seen) == 1 else {}))
+
+    client = make_client(handler)
+    draft = {"model": "qwen3.8-27b", "dataset_id": "ds_1", "params": {"max_grad_norm": 1.0}}
+    estimate = client.jobs.estimate(**draft)
+    assert (json.loads(estimate.config)["engine"]["max_grad_norm"], estimate.config_layout) == (1.0, "1x8-h100")
+    old = client.jobs.estimate(**draft)   # a service that does not return them yet
+    assert (old.config, old.config_layout) == (None, None)
+    assert seen == [("POST", "/v1/training/estimate", b"", draft | {"layout": "auto"})] * 2
+
+
 def test_training_and_checkpoint_are_waited_for_apart(make_client):
     running = JOB | {"state": "running"}
     uploading = JOB | {"state": "succeeded", "checkpoint": {"status": "uploading"}}
@@ -376,8 +394,8 @@ def test_cli_sample_table_counts_samples_over_the_models_longest(make_client, mo
     monkeypatch.setenv("NEXTRON_BASE_URL", "https://api.test")
     cli.main(["datasets", "list", "--sample", "--table", "--model", "m"])
     header, row = capsys.readouterr().out.splitlines()
-    assert header.split("\t")[-1] == "over_65536"
-    assert row.split("\t") == ["ds_s", "Math", "ready", "10", "False", "900", "70000", "2"]
+    assert header.split("\t")[-2:] == ["over_65536", "version"]
+    assert row.split("\t") == ["ds_s", "Math", "ready", "10", "False", "900", "70000", "2", ""]   # a sample dataset: no version
 
 
 def test_serve_rewards_scores_each_batch_until_the_job_is_done(make_client):
@@ -1011,3 +1029,161 @@ def test_nexcloud_alias_and_env_vars_with_nextron_fallback(monkeypatch):
     c2 = NexCloud()
     assert c2._api_key == "nk_new" and str(c2._http.base_url).rstrip("/") == "https://new.example"
     c2.close()
+
+
+def _version(id_, version, family="ds_1", name="tickets", state="ready", latest=False, created=1.0, **extra):
+    return {"id": id_, "name": name, "bytes": 1, "state": state, "created": created, "family": family,
+            "version": version, "latest": latest} | extra
+
+
+def test_a_new_version_names_its_dataset_and_a_plain_upload_sends_no_version_of(make_client, tmp_path: Path):
+    path = tmp_path / "train.jsonl"
+    path.write_text(json.dumps({"prompt": "1+1?", "completion": "2"}) + "\n")
+    sent = []
+
+    def handler(request):
+        if request.url.path == "/v1/datasets":
+            sent.append(body(request))
+            return httpx.Response(201, json={"id": "ds_2", "upload_url": "https://s3.test/1", "upload_headers": {}})
+        if request.url.host == "s3.test":
+            return httpx.Response(200)
+        return httpx.Response(200, json=_version("ds_2", None, state="checking"))
+
+    client = make_client(handler)
+    assert client.datasets.upload(path, version_of="ds_1").family == "ds_1"
+    client.datasets.upload(path)
+    assert sent[0]["version_of"] == "ds_1" and "version_of" not in sent[1]
+
+
+def test_versions_are_in_progress_then_numbered_then_failed_and_latest_is_the_newest_ready_one(make_client):
+    f, a, b, c, d, e, x = (f"ds_{n:016x}" for n in (1, 2, 3, 4, 5, 6, 9))
+    rows = [_version(f, 1, family=f, created=1.0), _version(b, 3, family=f, latest=True, created=3.0, same_as=1),
+            _version(a, 2, family=f, created=2.0), _version(c, None, family=f, state="checking", created=4.0),
+            _version(d, None, family=f, state="invalid", created=5.0),
+            _version(x, 1, family=x, name="other", latest=True)]
+
+    def handler(request):
+        if request.url.path == "/v1/datasets":
+            return httpx.Response(200, json=rows)
+        return httpx.Response(200, json=next(r for r in rows if r["id"] == request.url.path.rsplit("/", 1)[1]))
+
+    client = make_client(handler)
+    assert [v.id for v in client.datasets.versions(a)] == [c, b, a, f, d]   # in progress, v3..v1, then the failed upload
+    assert client.datasets.latest(f).id == b and client.datasets.latest("tickets").same_as == 1
+    rows.append(_version(e, None, family=e, name="tickets", state="invalid"))   # same name, never ready: not ambiguous
+    assert client.datasets.latest("tickets").id == b
+    rows.append(_version(e, 1, family=e, name="tickets", latest=True))   # a second ready dataset with that name
+    with pytest.raises(NexTronError, match="give an id"):
+        client.datasets.latest("tickets")
+    with pytest.raises(NexTronError, match="no dataset named 'ds_train'"):   # not an id: a name
+        client.datasets.latest("ds_train")
+
+
+def test_latest_on_a_server_without_versions_says_so(make_client):
+    old = {"id": f"ds_{1:016x}", "name": "tickets", "bytes": 1, "state": "ready", "created": 1.0}
+    client = make_client(lambda request: httpx.Response(200, json=[old] if request.url.path == "/v1/datasets" else old))
+    with pytest.raises(NexTronError, match="does not report dataset versions"):
+        client.datasets.latest("tickets")
+
+
+def test_latest_of_an_id_on_a_server_without_versions_and_of_a_sample_dataset(make_client):
+    old = {"id": f"ds_{1:016x}", "name": "tickets", "bytes": 1, "state": "ready", "created": 1.0}
+    sample = {"id": f"ds_{2:016x}", "name": "sample-chats", "bytes": 1, "state": "ready", "created": 1.0, "sample": True,
+              "family": f"ds_{2:016x}", "version": None}
+    by_id = {d["id"]: d for d in (old, sample)}
+    client = make_client(lambda request: httpx.Response(200, json=[old, sample] if request.url.path == "/v1/datasets"
+                                                        else by_id[request.url.path.rsplit("/", 1)[1]]))
+    with pytest.raises(NexTronError, match=r"does not report dataset versions: use datasets.get\(id\)"):
+        client.datasets.latest(old["id"])
+    assert client.datasets.latest(sample["id"]).id == sample["id"]   # a sample dataset has no versions: itself
+
+
+def test_a_name_and_version_of_together_are_refused_before_anything_is_sent(make_client, tmp_path: Path):
+    sent = []
+    client = make_client(lambda request: sent.append(request) or httpx.Response(500))
+    (tmp_path / "train.jsonl").write_text('{"messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]}\n')
+    with pytest.raises(ValueError, match="not both"):
+        client.datasets.upload(tmp_path / "train.jsonl", name="other", version_of=f"ds_{1:016x}")
+    with pytest.raises(ValueError, match="not both"):
+        client.datasets.import_huggingface("org/name", name="other", version_of=f"ds_{1:016x}")
+    assert sent == []
+
+
+def test_a_job_reads_its_dataset_versions_and_an_older_server_without_them(make_client):
+    versions = {"dataset": {"id": "ds_3", "name": "tickets", "version": 3, "sha256": "ab", "deleted": False},
+                "val_dataset": {"id": "ds_8", "name": "val", "version": 1, "sha256": "cd", "deleted": True}}
+    answers = {"job_1": JOB | versions, "job_0": JOB}   # job_0: from a server without versions
+    client = make_client(lambda request: httpx.Response(200, json=answers[request.url.path.rsplit("/", 1)[1]]))
+    job = client.jobs.get("job_1")
+    assert job.dataset is not None and job.val_dataset is not None
+    assert (job.dataset.version, job.val_dataset.deleted) == (3, True)
+    assert client.jobs.get("job_0").dataset is None
+
+
+def test_the_cli_refuses_a_name_with_a_new_version(capsys):
+    from nextron_cloud import cli
+
+    for command in (["datasets", "upload", "train.jsonl"], ["datasets", "import", "org/name"]):
+        with pytest.raises(SystemExit) as refused:
+            cli.main([*command, "--name", "x", "--new-version-of", f"ds_{1:016x}"])
+        assert refused.value.code == 2 and "not allowed with argument" in capsys.readouterr().err
+
+
+def test_an_empty_version_of_is_refused_before_anything_is_read_or_sent(make_client, tmp_path: Path, capsys, monkeypatch):
+    from nextron_cloud import cli
+
+    sent = []
+    client = make_client(lambda request: sent.append(request) or httpx.Response(500))
+    missing = tmp_path / "not-there.jsonl"   # never read: the empty id is refused first
+    for call in (lambda: client.datasets.upload(missing, version_of=""),
+                 lambda: client.datasets.upload_images([missing], version_of=""),
+                 lambda: client.datasets.import_huggingface("org/name", version_of="")):
+        with pytest.raises(ValueError, match="version_of is empty"):
+            call()
+    assert sent == []
+    with pytest.raises(SystemExit) as refused:   # --new-version-of "$UNSET": an error, not a new dataset
+        monkeypatch.setenv("NEXTRON_API_KEY", "nk_test")
+        cli.main(["datasets", "upload", str(missing), "--new-version-of", ""])
+    assert refused.value.code == 1 and "version_of is empty" in capsys.readouterr().out   # the CLI prints errors as JSON
+
+
+def test_the_version_writes_send_exactly_their_request(make_client, tmp_path: Path):
+    import struct
+
+    png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", 64, 48)
+    (tmp_path / "clock.png").write_bytes(png)
+    of = f"ds_{1:016x}"
+    writes = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path in ("/v1/datasets", "/v1/datasets/huggingface"):
+            writes.append((request.method, request.url.path, str(request.url.query, "ascii"), body(request)))
+            if request.url.path == "/v1/datasets":
+                return httpx.Response(201, json={"id": "ds_2", "upload_url": "https://storage.test/put", "upload_headers": {}})
+        if request.url.host == "storage.test":
+            return httpx.Response(200)
+        return httpx.Response(200, json=_version("ds_2", None, family=of, name="clocks", state="ready", kind="images"))
+
+    client = make_client(handler)
+    client.datasets.import_huggingface("org/name", version_of=of)
+    client.datasets.upload_images([tmp_path / "clock.png"], version_of=of)
+    size = writes[1][3]["bytes"]
+    assert writes == [
+        ("POST", "/v1/datasets/huggingface", "", {"url": "org/name", "config": "default", "split": "train", "name": None,
+                                                  "hf_token": None, "version_of": of}),
+        # the server names a version after its dataset: "images" only fills the field it requires
+        ("POST", "/v1/datasets", "", {"name": "images", "bytes": size, "images": True, "version_of": of})]
+    with pytest.raises(ValueError, match="not both"):   # as upload: a version keeps its dataset's name
+        client.datasets.upload_images([tmp_path / "clock.png"], name="other", version_of=of)
+    assert len(writes) == 2
+
+
+def test_versions_on_a_server_without_versions_says_so(make_client):
+    old = {"id": f"ds_{1:016x}", "name": "tickets", "bytes": 1, "state": "ready", "created": 1.0}
+    sample = {"id": f"ds_{2:016x}", "name": "sample-chats", "bytes": 1, "state": "ready", "created": 1.0, "sample": True}
+    by_id = {d["id"]: d for d in (old, sample)}
+    client = make_client(lambda request: httpx.Response(200, json=[old, sample] if request.url.path == "/v1/datasets"
+                                                        else by_id[request.url.path.rsplit("/", 1)[1]]))
+    with pytest.raises(NexTronError, match=r"does not report dataset versions: use datasets.get\(id\)"):
+        client.datasets.versions(old["id"])
+    assert [d.id for d in client.datasets.versions(sample["id"])] == [sample["id"]]   # a sample dataset: itself

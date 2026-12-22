@@ -28,6 +28,7 @@ e.g. `nextron-cloud guide data`; this page is `nextron-cloud guide`):
 | build, convert and check data; what is trained on | [references/data.md](references/data.md) |
 | images and videos: models, format, video settings, cost | [references/media.md](references/media.md) |
 | watch a job, read its metrics, fix a failure | [references/monitoring.md](references/monitoring.md) |
+| a request refused, a job failed or slow, a warning to understand: common problems and what to do | [references/troubleshooting.md](references/troubleshooting.md) |
 | download, serve and evaluate the checkpoint; upload weights to train from | [references/checkpoints.md](references/checkpoints.md) |
 | reinforcement fine-tuning (RFT, a GRPO job): prompts with answers, built-in rewards | [references/rl.md](references/rl.md) |
 | preference training (a DPO job): prompts with a chosen and a rejected reply | [references/dpo.md](references/dpo.md) |

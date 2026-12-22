@@ -110,10 +110,23 @@ class Dataset(_Model):
     tools: int | None = None  # samples with tool calls (None before the check)
     converted_from: str | None = None  # the format the server converted it from, if any
     estimated: bool = False  # a file over 50 MB: token counts from a sample until a model's first job measures them
+    family: str | None = None  # the id of the dataset's first version, shared by all its versions
+    version: int | None = None  # 1, 2, ... within its family; None until it is ready
+    latest: bool = False  # the newest ready version of its family
+    same_as: int | None = None  # an older version of the family with the same content, if any
 
     @property
     def done(self) -> bool:
         return self.state in DATASET_DONE
+
+
+class DatasetVersion(_Model):
+    """The dataset version a job trains or validates on."""
+    id: str
+    name: str | None = None
+    version: int | None = None
+    sha256: str | None = None
+    deleted: bool = False  # deleted since: the job's record keeps what it was
 
 
 class Job(_Model):
@@ -123,6 +136,8 @@ class Job(_Model):
     layout: str
     dataset_id: str
     dataset_name: str | None = None
+    dataset: DatasetVersion | None = None  # the training dataset's version
+    val_dataset: DatasetVersion | None = None  # the validation set's version, with params.val_dataset_id
     params: dict[str, Any]
     created: float
     updated: float
@@ -165,6 +180,8 @@ class Estimate(_Model):
     warnings: list[dict[str, str]] = []  # {"code", "text"}, e.g. FEW_STEPS, SAMPLES_TRUNCATED
     truncated_samples: int | None = None
     video: dict[str, Any] | None = None  # the video settings it would train with, for a dataset with videos
+    config: str | None = None  # the training config the engine would get, as Job.config shows it (None until the batch is known, or when no setup takes batch_size)
+    config_layout: str | None = None  # the setup `config` is for: the first the job may start on
 
 
 class RLRun(_Model):

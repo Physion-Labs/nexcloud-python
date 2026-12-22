@@ -7,6 +7,7 @@ from nextron_cloud import (
     Checkpoint,
     CheckpointFile,
     Dataset,
+    DatasetVersion,
     Episode,
     Estimate,
     Event,
@@ -45,7 +46,7 @@ NexCloudError = NexTronError
 
 __all__ = [
     "NexCloud", "NexCloudError", "NexTron", "NexTronError", "APIError",
-    "Account", "Org", "Layout", "Dataset", "Job", "Estimate",
+    "Account", "Org", "Layout", "Dataset", "DatasetVersion", "Job", "Estimate",
     "MetricPoint", "LogLine", "Event", "Progress", "Billing",
     "ModelInfo", "ModelMethod", "ModelLayout", "Checkpoint", "CheckpointFile", "UploadedCheckpoint",
     "RolloutBatch", "RLRun", "InferenceRun", "ChatCompletion", "ChatCompletionChunk", "RLEstimate", "TrainingParams", "Wandb",

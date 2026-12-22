@@ -44,8 +44,7 @@ The model answers in non-thinking mode (no `<think>` block), as in SFT.
 
 ## Your own reward (`remote`)
 
-Not on the service yet: a model lists the rewards it takes in `client.models()[i].methods["grpo"].rewards`. Until
-`remote` is there, your own reward code runs with Serverless RL ([serverless-rl.md](serverless-rl.md)).
+Every model that trains GRPO takes it: `"remote"` is in `client.models()[i].methods["grpo"].rewards`.
 
 Start the job with `reward="remote"`, then run your scorer until the job ends:
 
@@ -58,16 +57,40 @@ client.jobs.serve_rewards(job.id, reward)      # blocks; returns when training i
 ```
 
 or `nextron-cloud jobs serve-rewards job_... reward.py:reward`. Put what the scorer needs in each sample's `answer` and
-optional `metadata` (any JSON: test cases, a rubric); `row` is the sample's position in the dataset.
+optional `metadata` (any JSON value: test cases, a rubric; integers are kept exactly, but `NaN`, `Infinity` and
+numbers beyond the float range are refused at upload, naming the line and the key); `row` is the sample's position in
+the dataset. A dataset uploaded
+before remote rewards came to the service lost its `metadata` in the upload check: upload it again. Every reply
+carries its sample's `metadata`, so keep it small: one GPU's replies of a round, each with its metadata, over 64 MB fail
+the job (`failure.code` `REWARD_BATCH_TOO_LARGE`). Each sample's prompt and metadata reach your scorer as JSON, so a
+remote-reward job checks both when it starts, for datasets uploaded before this check as well: a `NaN`, `Infinity` or
+number beyond the float range in either (in a prompt, for example a tool call's arguments) fails the job before it
+starts (`REWARD_SAMPLE_INVALID`, naming the row and where it is). Replace it in the dataset and upload it again.
 
-- Each round waits for all its scores. A round without them for 10 minutes fails the job, and no checkpoint is saved:
-  start the scorer right after creating the job and keep it running. The time your scorer takes adds to every
-  round; score in parallel (threads, a pool) when it is slow.
+- Each round waits for all its scores. A round without them for 3 minutes fails the job (`failure.code`
+  `REWARD_TIMEOUT`), and no checkpoint is saved: start the scorer right after creating the job and keep it running.
+  The 3 minutes count from when the GPUs wrote the round's replies, a few seconds before `jobs.rollouts` lists them.
+  Post each batch's scores within 2 minutes of that: scores posted in the last 60 seconds that do not reach the GPUs
+  in time count as late. When the delay was on our side (a GPU's replies reached the service more than a minute late or
+  not at all, or scores you posted within the 2 minutes did not get back to the GPUs), the job fails with `OUR_FAULT`
+  instead.
+- The time your scorer takes adds to every round. When it is slow, score a batch's replies in parallel: a thread pool
+  over `batch.items` with `jobs.rollouts` and `jobs.score`. Run one scorer per job: each takes the oldest batch waiting,
+  so a second one repeats the work, and its different scores for a batch already scored are refused.
 - Replies arrive in batches, one per GPU per round (`jobs.rollouts(id)` lists those waiting, `jobs.score(id, batch,
-  scores)` answers one: what `serve_rewards` does). Scores must be finite, one per reply, in order.
+  scores)` answers one: what `serve_rewards` does). Scores are numbers from -1,000,000 to 1,000,000, one per reply, in order (422 otherwise; text and `true`/`false` are
+  refused, which `serve_rewards` avoids by passing each through `float()`).
+  Posting the same scores again changes nothing; different scores for a batch already scored get 409 (`APIError`,
+  which stops `serve_rewards`). Once the job has ended, or for a batch dropped when the job started again, a post is
+  accepted and scores nothing (`scored: 0`), and `jobs.rollouts` lists nothing for a job that has ended.
+  `serve_rewards` does not read that answer: it counts every batch it posted, these included, and returns once a poll
+  finds no batch waiting and the job has ended.
+- When a node fails and the job starts again, the batches its first start was waiting on are dropped, and the rounds
+  come again as new batches.
 - Run untrusted model output (generated code) in a sandbox on your side.
-- Scores of any scale work: GRPO compares the replies to the same prompt. The `reward_mean` metric is the mean of your
-  scores.
+- Scores are compared among the replies to the same prompt, so their scale matters little, but they must lie from
+  -1,000,000 to 1,000,000: rescale a reward that can leave that range (divide it, or clip it). The `reward_mean` metric
+  is the mean of your scores.
 
 ## Params
 

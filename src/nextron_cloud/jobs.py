@@ -121,9 +121,10 @@ class Jobs:
         self._client._post(f"/v1/training/jobs/{job_id}/rollouts/{batch_id}/scores", {"scores": scores}, retry=True)
 
     def serve_rewards(self, job_id: str, reward: Callable[[dict[str, Any]], float], *, poll_interval: float = 2) -> int:
-        """Score a remote-reward GRPO job's completions with `reward(item) -> float` until training is over; returns the
-        batches scored. An item has the prompt (`messages`), the `completion`, the sample's `row`, `answer` and
-        `metadata`. Each round waits for its scores (10 minutes at most, then the job fails): keep this running."""
+        """Score a remote-reward GRPO job's completions with `reward(item) -> float` until training is over; returns how
+        many batches it posted, late ones included. An item has the prompt (`messages`), the `completion`, the
+        sample's `row`, `answer` and `metadata`. Each round waits for its scores (3 minutes at most, then the job
+        fails): keep this running."""
         scored = 0
         while True:
             batches = self.rollouts(job_id)

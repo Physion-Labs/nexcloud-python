@@ -113,12 +113,22 @@ write_jsonl(rows[:cut], "val.jsonl")
 ## Upload or import
 
 ```python
-dataset = client.datasets.upload("train.jsonl", name="support-v3")   # local check, then upload; state "checking"
+dataset = client.datasets.upload("train.jsonl", name="support")      # local check, then upload; state "checking"
 dataset = client.datasets.wait(dataset.id)                           # "ready", or "invalid" with dataset.errors
+v2 = client.datasets.upload("train-fixed.jsonl", version_of=dataset.id)   # the same dataset's next version
 
 client.datasets.huggingface_splits("org/name")                       # configs, splits, rows, bytes
 dataset = client.datasets.wait(client.datasets.import_huggingface("org/name", config="default", split="train").id)
 ```
+
+**Versions.** A changed file is a new version of the same dataset, not a new name: `upload(..., version_of=<id of any
+of its versions>)` (CLI `datasets upload --new-version-of ID`). It takes the dataset's name, and its number (`version`:
+1, 2, ...) is set when it is ready; an upload that fails its check takes no number. A version never changes: a job
+records the exact version it trained and validated on (`job.dataset`, `job.val_dataset`), never "the latest".
+`datasets.versions(id)` lists them newest first; `datasets.latest(name or id)` is the newest ready one; `same_as` names
+an older version with identical content. Without `version_of` an upload is a new dataset, even under a name you used
+before. Sample datasets have no versions (`version` is None). Deleting a version keeps its record on the jobs that used it (`deleted: true`); a new job, a retry or a resume
+on it is refused (410 `dataset_deleted`).
 
 Hugging Face imports accept a link or `org/name`; gated or private ones need `hf_token=`. The split must already be in
 one of the formats above; otherwise download it, convert with `write_jsonl` and upload.
@@ -146,7 +156,7 @@ with images or videos goes with a training set that has images (media.md). The
 `validation` flag only marks the validation sets among the sample datasets and is false on your own uploads, which is
 fine.
 
-Limits: 50 datasets an account (delete old ones with `datasets.delete`), validation sets at most 5,000 samples. Sample
+Limits: 200 datasets an account, each version counting as one (delete old ones with `datasets.delete`), validation sets at most 5,000 samples. Sample
 datasets (`sample=True` in `datasets.list()`) can be trained on by every account and cannot be deleted.
 
 ## Images and videos

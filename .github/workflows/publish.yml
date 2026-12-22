@@ -17,6 +17,8 @@ jobs:
   build:
     if: github.repository == 'Physion-Labs/nextron-python'
     runs-on: ubuntu-latest
+    outputs:
+      sums: ${{ steps.freeze.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,10 +37,6 @@ jobs:
       # project is not installed editable; the tests run against the built wheel.
       - name: Build
         run: uv build --build-constraints build-constraints.txt --require-hashes
-      - run: uv sync --frozen --no-install-project
-      - run: uv pip install dist/*.whl
-      - run: uv run --no-sync mypy
-      - run: uv run --no-sync pytest
       - name: The wheel and sdist carry the package, the license and the guide, and nothing else
         run: |
           python3 - <<'PY'
@@ -55,11 +53,28 @@ jobs:
           assert tops <= allowed, f"{sdist} ships {sorted(tops - allowed)}"
           print(wheel, sdist, "ok")
           PY
+      - name: Record distribution checksums
+        id: freeze
+        working-directory: dist
+        run: |
+          shopt -s failglob
+          files=(*.whl *.tar.gz)
+          [ "${#files[@]}" -eq 2 ]
+          sha256sum -- "${files[@]}" > SHA256SUMS
+          {
+            echo 'sums<<EOF'
+            cat SHA256SUMS
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: dist/
           if-no-files-found: error
+      - run: uv sync --frozen --no-install-project
+      - run: uv pip install dist/*.whl
+      - run: uv run --no-sync mypy
+      - run: uv run --no-sync pytest
 
   publish:
     needs: build
@@ -72,6 +87,17 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: Verify distributions before publishing
+        working-directory: dist
+        env:
+          EXPECTED: ${{ needs.build.outputs.sums }}
+        run: |
+          printf '%s\n' "$EXPECTED" | cmp - SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          rm SHA256SUMS
+          shopt -s dotglob
+          files=(*)
+          [ "${#files[@]}" -eq 2 ]
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           attestations: true

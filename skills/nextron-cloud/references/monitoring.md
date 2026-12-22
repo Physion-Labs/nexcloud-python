@@ -15,6 +15,10 @@ training is over. A succeeded job's checkpoint then uploads (`checkpoint.status`
 - `notices`: sentences worth reading, each with a `level` and a `code` (`SAMPLES_TRUNCATED`, `SAMPLES_SKIPPED`,
   `BATCH`, `BATCH_LARGER_THAN_ASKED`, `FEW_TOKENS_PER_GPU`, `GPU_OUT_OF_MEMORY`): samples truncated or skipped, the batch actually used, too
   few tokens per GPU, a GPU out of memory.
+- `health`: warnings about how training goes (`LOSS_FLAT`, `LOSS_NAN`, `VALIDATION_LOSS_RISING`, `GPUS_IDLE`,
+  `THROUGHPUT_DROP`).
+- `failure`: for a failed job, `code`, `what`, `why`, `fix` and `retry` (settings likely to pass), as in
+  [troubleshooting.md](troubleshooting.md#when-a-job-fails).
 - `tokens_trained`: what the job is charged for.
 - `metrics`: the latest step (`step`, `total_steps`, `loss`, `tokens_per_s_per_gpu`, ...).
 - `checkpoint`: `{"status": "uploading" | "ready", "step", "files", "bytes"}` once it is being saved.
@@ -103,12 +107,13 @@ only a job that finishes all its steps has one.
 
 | status | meaning | what to do |
 |---|---|---|
-| 401 | key missing or wrong | check `NEXTRON_API_KEY` |
+| 401 | key missing, wrong or revoked (for example, when its creator stopped being an Owner) | check `NEXTRON_API_KEY`. If revoked, have a current Owner create a new key and update the variable |
 | 402 `insufficient_balance` | the balance does not cover the estimate | the owner adds credit (website, Billing) |
+| 402 `hard_cap_reached` | the job would pass the organisation's monthly hard cap | an owner raises the cap (website, Billing, Budget) |
 | 403 | the key cannot do this (keys and billing are website-only) | |
 | 404 | no such job or dataset in this account | check the id |
 | 409 | not ready (dataset still checking, checkpoint still uploading, a dataset in use) | wait, retry later |
 | 410 | checkpoint expired (kept 30 days) | |
 | 422 | a setting or the data is wrong; `message` says which | fix that setting |
-| 429 | 10 open jobs, 50 datasets, or over 300 requests a minute | wait, or delete old datasets |
+| 429 | 10 open jobs, 200 datasets (each version counts), or over 300 requests a minute | wait, or delete old datasets or versions |
 | 5xx | service trouble; the SDK already retried | retry later |

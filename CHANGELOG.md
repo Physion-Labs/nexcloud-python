@@ -2,6 +2,47 @@
 
 <!-- towncrier release notes start -->
 
+## [0.3.0] - 2026-12-22
+
+### Features
+
+- A troubleshooting guide lists common problems and what to do: refused requests, invalid datasets, a job that stays queued, is slow or fails (each `failure.code`), checkpoints past 30 days, and how to ask for help. See `nextron-cloud guide troubleshooting`.
+- `jobs.estimate` returns `config`, the training config the engine would get, and `config_layout`, the setup it is
+  for. Read it to check gradient clipping, row length, batch, micro-steps and the schedule before you submit (the
+  training guide, "Batch and steps"). `config` is None until the batch is known, when no setup takes `batch_size`,
+  and on a service that does not return it yet.
+  The CLI's `jobs estimate`, and `jobs create` and `sweep` without `--yes`, print the whole estimate, so their JSON
+  output now includes `config` and `config_layout` (null on a service that does not return them yet).
+- Guide: managed GRPO (RFT) takes `reward="remote"`. Your own code scores each round with `jobs.serve_rewards`, one scorer per job (see `references/rl.md`). RL samples keep their `metadata` for the scorer, which every reply carries (a GPU's round over 64 MB fails the job with `REWARD_BATCH_TOO_LARGE`; `NaN`, `Infinity` and numbers beyond the float range in it are refused at upload); a dataset checked before this lost it, so upload it again. A remote-reward job checks each sample's prompt and metadata for such numbers when it starts (`REWARD_SAMPLE_INVALID`). A round waits 3 minutes for its scores, counted from when the GPUs wrote the replies (post within 2 minutes: a post in the last 60 seconds that does not reach the GPUs counts as late), a job's rounds wait at most 2 hours in all, scores are numbers from -1,000,000 to 1,000,000, and a batch already scored refuses different scores with 409.
+- Datasets have versions. Upload a changed file as the next version of a dataset with
+  `datasets.upload(path, version_of=dataset_id)` (also `import_huggingface` and `upload_images`; CLI
+  `datasets upload --new-version-of ID`): it keeps the dataset's name and gets the next number once it passes its check.
+  `datasets.versions(id)` lists a dataset's versions and `datasets.latest(name or id)` returns the newest ready one
+  (CLI `datasets versions ID`). `Dataset` gains `family`, `version`, `latest` and `same_as`, and a job's `dataset` and
+  `val_dataset` name the exact versions it trained and validated on. `datasets list --table` prints a ninth column,
+  `version`, last. Versions need a server that reports them; against one that does not, `versions()` and `latest()` say
+  so. See [dataset versions](skills/nextron-cloud/references/data.md).
+- New: `nextron verify` (also `python -m nextron_cloud.verify`) runs live checks of your NexCloud account and writes a JSON report with `--json report.json`.
+  By default it reads service status, your account, models and datasets, asks for a price estimate (no charge),
+  reads your latest succeeded job if there is one,
+  and uploads and deletes one small dataset. It starts no job. The dataset check also deletes disposable
+  `nextron-verify-*` datasets older than one hour in your organisation; a failed deletion is reported as a warning
+  and the check continues.
+
+  `--steps support` opens and closes a real support ticket, which NexCloud support staff will see.
+  The optional `train`, `cancel`, `inference` and `billing` checks, alone or with `--steps fast`, submit real
+  jobs and can incur charges; run them with an isolated test account.
+- Run `nextron verify --gpu --steps continue_merge --dataset-id ID --timeout 1500` to check LoRA continuation and check the merged model, downloading its JSON files with checksum verification. This optional check starts two billable five-step Qwen3.5-4B jobs.
+- The CLI is also installed as `nextron`, next to `nextron-cloud` and `nexcloud`.
+
+### Fixes
+
+- The client accepts `Retry-After` as an HTTP date as well as seconds; 0.2.0 raised `ValueError` when a server sent a date.
+- The HTTP API and monitoring guides explain how to identify revoked API keys and replace them after a 401 response.
+- `nextron support open` works again: `--run` and the command handler shared one argument name, so the command failed with or without `--run`.
+- Guide: the checkpoints guide now says which transformers class loads a LoRA checkpoint saved as adapters alone. On the Qwen models `AutoModelForCausalLM` builds a text-only model whose layers are named differently, so peft loaded none of the adapter and the model answered as the base model; build the base model with `AutoModelForImageTextToText` instead. The guide gives each base model's Hugging Face id, which `adapter_config.json` does not, and says that vLLM, SGLang and `from_pretrained` take a full model directory, not the adapters alone ([checkpoints](skills/nextron-cloud/references/checkpoints.md#load-a-lora-adapter)).
+- Guide: a billable Serverless RL or inference run whose engine reported no token counts, or whose model has no token prices, is charged by time, not by tokens: every second from `ready` until it began to stop, at most `max_hours` and idle time included, at the hourly rate of its hold. `jobs billing` then shows `price_per_hour` and `seconds_charged` ([serverless-rl](skills/nextron-cloud/references/serverless-rl.md#start-and-stop)). The training guide no longer says the schedule hardly matters for a run of a few steps: `cosine` (the default) and `linear` train the last step at a learning rate of 0, and `constant` trains every step at `learning_rate` ([training](skills/nextron-cloud/references/training.md#small-datasets)). The API reference now marks keyword-only arguments with `*` (`jobs.estimate`, `jobs.create`, `checkpoints.upload`, `experiments.sweep`, `rl.estimate`, `rl.start`, `inference.estimate`, `inference.start`, `support.create`): called positionally, as the table wrote them, they raise `TypeError` before any request ([api](skills/nextron-cloud/references/api.md)). The guide now gives GRPO's default learning rate with `lora_rank` (1e-5; 1e-6 without), lists `lora_rank`, `lora_alpha`, `lora_save`, `train_attn` and `train_mlp` for GRPO as well as LoRA (`lora_dropout` stays LoRA only), and says a checkpoint is kept 30 days from its upload, not from the end of training ([http-api](skills/nextron-cloud/references/http-api.md), [checkpoints](skills/nextron-cloud/references/checkpoints.md)).
+
 ## [0.2.0] - 2026-12-17
 
 ### Serverless inference

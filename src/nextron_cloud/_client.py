@@ -5,6 +5,8 @@ import os
 import re
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
+from email.utils import parsedate_to_datetime
 from typing import Any, TypeVar
 
 import httpx
@@ -15,6 +17,28 @@ from .types import Account, Layout, ModelInfo
 DEFAULT_BASE_URL = "https://nexcloud.physionlabs.ai"
 RETRY_STATUS = (429, 502, 503, 504)
 T = TypeVar("T")
+_VERIFY_STATUS = (429, *range(500, 600))
+_verification: ContextVar[float | None] = ContextVar("verification", default=None)
+
+
+def _retry_delay(value: str | None, fallback: int) -> float:
+    if value is None:
+        return fallback
+    try:
+        return float(value)
+    except ValueError:
+        try:
+            return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (ValueError, OverflowError):
+            return fallback
+
+
+def _backoff(delay: float, deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() + delay >= deadline:
+        raise TimeoutError
+    time.sleep(delay)
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeoutError
 
 
 class NexTronError(Exception):
@@ -166,18 +190,22 @@ class NexTron:
                                "encoded slash or dot")
         if retry is None:
             retry = method == "GET"
-        attempts = self.max_retries + 1 if retry else 1
+        deadline = _verification.get()
+        limited = deadline is not None
+        statuses = _VERIFY_STATUS if limited else RETRY_STATUS
+        retries = min(1, self.max_retries) if limited else self.max_retries
+        attempts = retries + 1 if retry else 1
         for attempt in range(attempts):
             last = attempt == attempts - 1
             try:
                 r = self._http.request(method, path, **kwargs)
-            except httpx.TransportError:
-                if last:
+            except httpx.TransportError as error:
+                if last or (limited and not isinstance(error, httpx.TimeoutException)):
                     raise
-                time.sleep(2**attempt)
+                _backoff(2**attempt, deadline)
                 continue
-            if r.status_code in RETRY_STATUS and not last:
-                time.sleep(float(r.headers.get("Retry-After", 2**attempt)))
+            if r.status_code in statuses and not last:
+                _backoff(_retry_delay(r.headers.get("Retry-After"), 2**attempt), deadline)
                 continue
             if r.is_error:
                 raise _api_error(r)

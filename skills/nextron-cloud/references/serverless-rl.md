@@ -35,7 +35,10 @@ every turn has most of its prompt tokens counted as `cached_prefill`: 75-90% in 
 (2026-12-09). Runs of `qwen4-35b-a3b` read every prompt in full and count none. Starting holds `credits` for `--max-hours`;
 when the run stops, the hold is returned and its tokens are charged. `rl.get(id).usage` is its tokens so far by kind.
 `nextron-cloud jobs billing rl_...` (`jobs.billing(id)` in Python) shows what the run holds and, once it has ended, what it was charged.
-Loading the model and idle time are not billed.
+Loading the model and idle time are not billed. A run is charged by time instead only when its engine reported no
+token counts or its model has no `token_prices`: every second from `ready` until it began to stop (at most
+`--max-hours`, idle time included) at the hourly rate its hold was worked out from; `jobs billing` then shows
+`price_per_hour` and `seconds_charged`.
 
 ## Your loop with this SDK: sample, score, train
 
@@ -127,7 +130,7 @@ recipes (`nextron-cookbook run math`), measured results and the full compatibili
   yourself to release it sooner, and in scripts stop it in a `trap` or `finally`.
 - When the run begins to stop (state `closing`: your `rl stop`, the client finishing, or the limits above), the
   engine saves the model if it trained and releases the GPUs a few minutes later (`closed`). The hold is then
-  returned and the run's tokens are charged. A new run of the same model may wait in `queued` until then.
+  returned and the run is charged (for its tokens, or by time: see above). A new run of the same model may wait in `queued` until then.
 - One training loop per RL run, driven one way: the `tinker` SDK is refused on a run used through `rl.connect` (and
   the other way round). Two `rl.connect` loops on one run are not told apart, and their steps would mix: start
   another RL run for another loop.

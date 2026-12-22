@@ -47,7 +47,7 @@ nextron-cloud jobs create --model qwen3.8-27b --dataset ds_... --method lora --p
 `from_job` also takes an RL run (`rl_...`), so an RL run can go on from where an earlier one stopped, and a checkpoint
 you uploaded (`ckpt_...`, [checkpoints.md](checkpoints.md)). The job or RL run must be yours, of the same model and
 finished without an error (an RL run must have trained at least one step), and its checkpoint must still be stored
-(30 days after training). In the first 7 days the model is still on the cluster that trained it and the new job starts at
+(30 days after its upload). In the first 7 days the model is still on the cluster that trained it and the new job starts at
 once; after that it is fetched from storage first, which takes some minutes and is not billed. The models with expert
 parallelism (120B and up) do not take it yet: `nextron-cloud models` shows `from_job` for each model. The price is the
 model's own.
@@ -88,16 +88,16 @@ All optional; the server fills the rest from a tested recipe for the model.
 | `batch_size` | see below | samples per optimizer step, multiple of 8 and of the GPU count; only where `models()` says `batch_size` |
 | `max_seq_len` | the method's longest | 32768, 65536, 131072, 262144, 1048576, up to the method's `max_seq_len` |
 | `truncation_side` | `"left"` | the end a longer sample loses: `"left"` keeps its last `max_seq_len` tokens, `"right"` its first. `full` and `lora`, on the models whose method lists `"right"` in `truncation_sides`; see data.md, "Long samples" |
-| `val_dataset_id` | | a ready dataset of at most 5,000 samples; its loss is reported as `val_loss` |
+| `val_dataset_id` | | a ready dataset (version) of at most 5,000 samples; its loss is reported as `val_loss` |
 | `eval_steps` | ~10 evaluations a run | steps between validation passes (at least 1: a 3-step run validates every step) |
 | `seed` | 42 | |
 | `max_grad_norm` | the model's (`defaults`) | 0 (no clipping) to 1e6. `qwen3.5-4b`, `qwen3.5-9b`, `qwen3.5-35b-a3b-base`, `qwen3.8-27b`, `gemma-4-26b-a4b` and the Olmo-3 models clip at 1.0 by default; the others do not. Clipping costs about 2% of the speed |
 | `adam_beta1`, `adam_beta2`, `adam_epsilon` | the model's (0.9, 0.999, 1e-8 unless it sets them) | betas 0 to < 1, epsilon up to 1e-3 |
 | `tokens_per_gpu` | the model's `max_tokens_per_gpu` | each GPU's packed row a micro-step: 8,192 up to `max_tokens_per_gpu`, and at least the dataset's longest sample. Not with `batch_size` |
 | `gradient_accumulation_steps` | 1 | 1-64 micro-steps an optimizer step. Not with `batch_size` |
-| `lora_rank`, `lora_alpha`, `lora_dropout` | 32, 64, the model's | LoRA only: rank 1-512, alpha 1-2048, dropout 0-0.5 |
-| `lora_save` | the model's (`methods["lora"].lora_save`) | LoRA only: `adapter` (peft adapters alone) or `merged` (the full model); see Methods |
-| `train_attn`, `train_mlp` | true, true | LoRA only, as Tinker's flags: `false` puts no adapters on the attention (on the hybrid Qwen models, also their linear-attention layers) / the MLP layers (not both `false`). On `qwen3.5-4b`, `qwen3.5-9b`, `qwen3.5-9b-base`, `qwen3.8-27b` and `muse-glimmer-30b` |
+| `lora_rank`, `lora_alpha`, `lora_dropout` | 32 (LoRA; GRPO: unset, all weights train), 64, the model's | LoRA (rank and alpha also GRPO, rl.md; dropout LoRA only): rank 1-512, alpha 1-2048, dropout 0-0.5 |
+| `lora_save` | the model's (`methods["lora"].lora_save`) | LoRA, and GRPO with `lora_rank`: `adapter` (peft adapters alone) or `merged` (the full model); see Methods |
+| `train_attn`, `train_mlp` | true, true | LoRA, and GRPO with `lora_rank`; as Tinker's flags: `false` puts no adapters on the attention (on the hybrid Qwen models, also their linear-attention layers) / the MLP layers (not both `false`). On `qwen3.5-4b`, `qwen3.5-9b`, `qwen3.5-9b-base`, `qwen3.8-27b` and `muse-glimmer-30b` |
 | `train_vision` | false | LoRA only, on models that train on images: `true` adds LoRA adapters to the vision encoder's linear layers (the base vision weights stay frozen) |
 | `train_unembed`, `train_norm` | false | LoRA only: `true` also trains the embedding / `lm_head` weights (`train_unembed`) or layer-norm weights (`train_norm`) as full parameters alongside the LoRA adapters; saved in `adapter_model.safetensors` under `modules_to_save` |
 | `train_experts` | false | LoRA only, on MoE models: `true` adds packed per-expert LoRA adapters to the routed expert linear layers |
@@ -128,13 +128,25 @@ batch it actually used.
 Decide with the steps the job will really have: `estimate` returns `steps` for the batch you give. The same data can be
 under one step at the default batch and 17 steps at the smallest allowed `batch_size`.
 
+To check the settings before submitting, read the estimate's `config`: the training config the engine would get, in
+the same form as a finished job's `config` (JSON text, paths hidden). It shows what `params` leaves to the model:
+gradient clipping (`engine.max_grad_norm`; 1e8 or more = none), each GPU's row (`engine.pack_len`; 0 = solved from
+`batch_size`), the batch (`training.batch_size`), micro-steps (`training.gradient_accumulation_steps`), and the
+schedule and optimizer. It is for `config_layout`, the first setup the job may start on. On `layout="auto"` another
+setup changes the batch, the micro-steps, the save interval and expert parallelism; give `layout` to fix it. `config`
+is None until the batch is known: the dataset's lengths are not yet measured for the model (or for new video
+settings; a large dataset's are measured when its first job is created). It is also None when no setup's GPU count
+divides `batch_size` (for example a GRPO batch of 8 on a model that trains on 16 GPUs). A service that does not
+return the config yet leaves `config` and `config_layout` None for every request.
+
 ### Small datasets
 
 A dataset under one step's tokens (see above; for example a few thousand short support conversations) trains
 **one step per epoch**, and `batch_size` cannot help when the minimum batch is larger than the dataset. Then:
 
 - `num_train_epochs` (up to 20) is then the number of optimizer steps. Sweep it (for example 3 / 6 / 10) and pick by
-  `val_loss`; with so few steps, warmup and the schedule hardly matter.
+  `val_loss`. The schedule still applies: `cosine` (the default) and `linear` train the last step at a learning rate
+  of 0, and `constant` trains every step at `learning_rate`.
 - Or add data: more examples, or several phrasings per example, usually helps more than more epochs.
 - The run is cheap (cents), so the smoke run and the real run are the same job.
 

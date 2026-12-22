@@ -132,3 +132,11 @@ The guide is written for people and coding agents alike, in [skills/nextron-clou
 
 Claude Code: `/plugin install nextron-cloud --marketplace Physion-Labs/nextron-python` installs it as a skill.
 Other agents: point them at [AGENTS.md](AGENTS.md).
+
+### Verify LoRA continuation
+
+With an approved GPU budget and a ready chat dataset, run
+`nextron verify --gpu --steps continue_merge --dataset-id ID --timeout 1500`.
+This starts two billable five-step Qwen3.5-4B jobs and downloads the merged model's
+JSON files to temporary storage. See the [verification guide](skills/nextron-cloud/references/api.md)
+for checkpoint checks and retention.

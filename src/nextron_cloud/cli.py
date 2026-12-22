@@ -121,12 +121,13 @@ def _datasets_list(client: NexTron, args: argparse.Namespace) -> Any:
             raise SystemExit(f"unknown model {args.model}; see nextron-cloud models")
         max_seq_len = max(method.max_seq_len for method in models[args.model].methods.values())
     over_column = f"over_{max_seq_len}" if max_seq_len else "over_max_seq_len"
-    print("\t".join(["id", "name", "state", "samples", "validation", "tokens", "longest", over_column]))
+    print("\t".join(["id", "name", "state", "samples", "validation", "tokens", "longest", over_column, "version"]))
     for d in datasets:
         stats = (d.tokens or {}).get(args.model or "", {})
         tokens = stats.get("total", d.est_tokens)
         over = stats.get("over", {}).get(str(max_seq_len))
-        row = [d.id, d.name, d.state, d.samples, d.validation, tokens, stats.get("max"), over]
+        version = f"v{d.version}" if d.version is not None else None
+        row = [d.id, d.name, d.state, d.samples, d.validation, tokens, stats.get("max"), over, version]   # version last: scripts cut columns
         print(_safe("\t".join("" if v is None else str(v) for v in row)))
     return None
 
@@ -332,6 +333,7 @@ def _logs(client: NexTron, args: argparse.Namespace) -> None:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="nexcloud", description="NexCloud from the shell. Reads NEXCLOUD_API_KEY (or NEXTRON_API_KEY).")
     groups = parser.add_subparsers(dest="group", required=True)
+    groups.add_parser("verify", help="run live checks (verify --help for options)")
 
     cmd = groups.add_parser("guide", help="how to run experiments: read this first (no key needed)")
     cmd.add_argument("topic", nargs="?", help=_guide_topics())
@@ -368,8 +370,13 @@ def _parser() -> argparse.ArgumentParser:
         response_column=a.response_column, answer_column=a.answer_column, system=a.system), 0))
     cmd = datasets.add_parser("upload", help="check, upload and wait for the server's check")
     cmd.add_argument("path")
-    cmd.add_argument("--name")
-    cmd.set_defaults(run=lambda c, a: _dataset_checked(c, c.datasets.upload(a.path, name=a.name).id))
+    naming = cmd.add_mutually_exclusive_group()   # a version takes its dataset's name
+    naming.add_argument("--name")
+    naming.add_argument("--new-version-of", metavar="ID", help="the next version of this dataset (any version's id), under its name")
+    cmd.set_defaults(run=lambda c, a: _dataset_checked(c, c.datasets.upload(a.path, name=a.name, version_of=a.new_version_of).id))
+    cmd = datasets.add_parser("versions", help="a dataset's versions, newest first")
+    cmd.add_argument("dataset_id", help="the id of any of its versions")
+    cmd.set_defaults(run=lambda c, a: c.datasets.versions(a.dataset_id))
     cmd = datasets.add_parser("splits", help="a Hugging Face dataset's configs and splits")
     cmd.add_argument("url")
     cmd.set_defaults(run=lambda c, a: c.datasets.huggingface_splits(a.url))
@@ -377,9 +384,11 @@ def _parser() -> argparse.ArgumentParser:
     cmd.add_argument("url")
     cmd.add_argument("--config", default="default")
     cmd.add_argument("--split", default="train")
-    cmd.add_argument("--name")
-    cmd.set_defaults(run=lambda c, a: _dataset_checked(
-        c, c.datasets.import_huggingface(a.url, config=a.config, split=a.split, name=a.name).id))
+    naming = cmd.add_mutually_exclusive_group()   # a version takes its dataset's name
+    naming.add_argument("--name")
+    naming.add_argument("--new-version-of", metavar="ID", help="the next version of this dataset (any version's id), under its name")
+    cmd.set_defaults(run=lambda c, a: _dataset_checked(c, c.datasets.import_huggingface(
+        a.url, config=a.config, split=a.split, name=a.name, version_of=a.new_version_of).id))
     cmd = datasets.add_parser("download-url")
     cmd.add_argument("dataset_id")
     cmd.set_defaults(run=lambda c, a: {"url": c.datasets.download_url(a.dataset_id)})
@@ -568,8 +577,8 @@ def _parser() -> argparse.ArgumentParser:
     cmd = support.add_parser("open", help="open a request; the reply comes in its thread and by email")
     cmd.add_argument("--subject", required=True)
     cmd.add_argument("--body", required=True, help="what happened, and what you expected")
-    cmd.add_argument("--run", help="the job, Serverless RL or inference run it is about")
-    cmd.set_defaults(run=lambda c, a: c.support.create(subject=a.subject, body=a.body, run_id=a.run))
+    cmd.add_argument("--run", dest="run_id", help="the job, Serverless RL or inference run it is about")
+    cmd.set_defaults(run=lambda c, a: c.support.create(subject=a.subject, body=a.body, run_id=a.run_id))
     support.add_parser("list").set_defaults(run=lambda c, a: c.support.list())
     cmd = support.add_parser("get", help="a request with its thread")
     cmd.add_argument("ticket_id")
@@ -604,6 +613,10 @@ def _checked(result: Any) -> tuple[dict[str, Any], int]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["verify"]:
+        from . import verify
+        sys.exit(verify.main(argv[1:]))
     args = _parser().parse_args(argv)
     try:
         if args.run is None:

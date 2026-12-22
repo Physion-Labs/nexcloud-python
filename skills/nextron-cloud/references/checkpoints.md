@@ -7,7 +7,7 @@ when the weights are needed, not as part of every experiment.
 
 ```python
 client.jobs.wait_checkpoint(job_id)          # returns at once if it is already uploaded
-info = client.jobs.checkpoint(job_id)        # step, bytes, expires (unix time), files with 24-hour links
+info = client.jobs.checkpoint(job_id)        # step, bytes, expires (unix time), files with links of up to 6 hours
 client.jobs.download_checkpoint(job_id, f"checkpoints/{job_id}")
 ```
 
@@ -18,7 +18,7 @@ client.jobs.download_checkpoint(job_id, f"checkpoints/{job_id}")
   written as `.<name>.partial` and gets its name only once its sha256 matches.
 - `include=["*.json", "*.jinja", "tokenizer*"]` (CLI `--include`, repeatable) downloads only matching files, e.g. the
   config and tokenizer without the weights. No matching file is an error, not an empty download.
-- Kept **30 days** after training; afterwards `checkpoint` raises 410. Links last 24 hours; call again for new ones.
+- Kept **30 days** after its upload (`expires`); afterwards `checkpoint` raises 410. Links last 6 hours, less when the checkpoint expires sooner; call again for new ones.
 - 409 means it is still uploading (`job.checkpoint["status"] == "uploading"`); wait.
 
 ## Copy to Hugging Face or S3
@@ -55,7 +55,7 @@ client.jobs.checkpoint_exports(job_id)                            # every copy, 
   each file written with its sha256, checked against the checkpoint's list.
 - The copy runs on NexCloud's side, so the script does not have to stay open while it runs.
 - One export of a checkpoint runs at a time, and an organisation has a limit on how many run at once: more is 429.
-  Once the checkpoint is gone (30 days after training), it is 409.
+  Once the checkpoint is gone (30 days after its upload), it is 409.
 
 ## What it is
 
@@ -69,11 +69,52 @@ it from the base model if you need those files.
 
 A LoRA job's checkpoint is the adapters alone by default on `qwen3.5-4b`, `qwen3.8-27b`, `muse-glimmer-30b`, `qwen3.6-35b-a3b`, `gemma-4-26b-a4b`,
 `qwen3.8-next-180b`, `qwen4-35b-a3b` and `kimi-k3.1-pro`: peft's layout (`adapter_model.safetensors` and `adapter_config.json`, beside the tokenizer files), a
-small fraction of the full model (`qwen3.5-4b` at rank 32: 150 MB). Load it on the base model with peft, or merge it
-yourself. Set `lora_save: "merged"` to get the full model instead. On the other models a
+small fraction of the full model (`qwen3.5-4b` at rank 32: 150 MB). Load it on the base model with peft (below), or
+merge it yourself. Set `lora_save: "merged"` to get the full model instead. On the other models a
 LoRA checkpoint is the merged model unless `lora_save: "adapter"`. Inference runs and `from_job` work with either.
 
+### Load a LoRA adapter
+
+On the models in the table below, the adapter's layer names are those of the base model's Hugging Face release, so
+build the base model with the class that loads that release. On the Qwen models `AutoModelForCausalLM` builds a text-only model whose layers are
+named differently: peft then loads none of the adapter, only warns `Found missing adapter keys`, and the model answers
+as the base model does. `adapter_config.json` names the base model by its directory name (`Qwen3.5-4B`), not its
+Hugging Face id, so `AutoPeftModelForCausalLM` cannot find it: give the id yourself.
+
+```python
+import torch
+from peft import PeftModel
+from transformers import AutoModelForImageTextToText, AutoTokenizer
+
+base = AutoModelForImageTextToText.from_pretrained("Qwen/Qwen3.5-4B", dtype=torch.bfloat16)
+model = PeftModel.from_pretrained(base, "checkpoints/job_...")   # no "missing adapter keys" warning
+tokenizer = AutoTokenizer.from_pretrained("checkpoints/job_...")
+inputs = tokenizer.apply_chat_template([{"role": "user", "content": "..."}], add_generation_prompt=True,
+                                       enable_thinking=False, return_tensors="pt", return_dict=True)
+output = model.generate(**inputs, max_new_tokens=200, do_sample=False)
+print(tokenizer.decode(output[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True))
+```
+
+`model.merge_and_unload().save_pretrained("merged")` writes the merged model; copy the tokenizer files beside it.
+The class per model, checked against each release's layer names with transformers 5.27 and peft 0.22:
+
+| Model | Base model on Hugging Face | Class |
+|---|---|---|
+| `qwen3.5-4b`, `qwen3.5-9b`, `qwen3.5-9b-base` | `Qwen/Qwen3.5-4B`, `Qwen/Qwen3.5-9B`, `Qwen/Qwen3.5-9B-Base` | `AutoModelForImageTextToText` |
+| `qwen3.8-27b` | `Qwen/Qwen3.8-27B` | `AutoModelForImageTextToText` |
+| `qwen3.6-35b-a3b`, `qwen3.5-35b-a3b-base` | `Qwen/Qwen3.6-35B-A3B`, `Qwen/Qwen3.5-35B-A3B-Base` | `AutoModelForImageTextToText` |
+| `qwen3.8-next-180b`, `qwen3.8-next-180b-256k` | `Qwen/Qwen3.8-Flash-Next` | `AutoModelForImageTextToText` |
+| `qwen4-35b-a3b` | `Qwen/Qwen4-35B-A3B` | `AutoModelForImageTextToText` |
+| `muse-glimmer-30b` | `meta-models/Muse-Glimmer-30B` | `AutoModelForImageTextToText` |
+| `gemma-4-26b-a4b` | `google/gemma-4-26B-A4B-it` | `AutoModelForImageTextToText` or `AutoModelForCausalLM` (both build the same model) |
+
+Loading the adapters of `kimi-k3.1-pro`, `glm-5.3-flash`, `nemotron-3-super-120b`, `mimo-311b`, `minimax-m3.1-flash`
+and `deepseek-v4.1-flash` with peft is not covered here, nor adapters trained with `train_experts`.
+
 ## Serve and evaluate
+
+These commands take a full model directory: a full-parameter checkpoint, a LoRA checkpoint saved with
+`lora_save: "merged"`, or an adapter merged as above. An adapter-only checkpoint has no `config.json`.
 
 vLLM (needs GPUs that hold the model; a version that supports the base model):
 
@@ -100,8 +141,8 @@ reply = llm.chat.completions.create(
   --base http://localhost:8001/v1` writes both answers next to the reference and prints exact-match rates.
 - Use the task's own metric (exact match, a test suite, a rubric scored by a judge model) on a fixed evaluation set,
   and report the score with the job's name and id.
-- SGLang (`python -m sglang.launch_server --model-path checkpoints/job_...`) and transformers
-  (`AutoModelForCausalLM.from_pretrained`, or the base model's own class) work the same way.
+- SGLang (`python -m sglang.launch_server --model-path checkpoints/job_...`) and transformers (`from_pretrained`
+  with the class in the table above) work the same way.
 
 No GPUs to serve it on: an inference run serves the job's model on NexCloud's GPUs for 7 days after training, if the
 model lists `inference` in `client.models()[i].methods` ([inference.md](inference.md)). For a model without it, or

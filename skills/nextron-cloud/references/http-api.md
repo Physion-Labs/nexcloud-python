@@ -11,10 +11,13 @@ inference.md.
   one organisation).
 - Requests and responses are JSON. Money is in **US cents**, times are **Unix seconds**, sizes are **bytes**.
 - Errors: a 4xx or 5xx status with a JSON body whose `detail` says what to change; most also have a short `error`
-  code (`{"error": "invalid_api_key", "detail": ...}`). 401 a missing or wrong key,
+  code (`{"error": "invalid_api_key", "detail": ...}`). 401 means the key is missing, wrong or revoked.
+  If its creator stops being an Owner, the key is permanently revoked. Have a current Owner create a new key
+  in the console and update your `Authorization` header.
+  Other status codes include
   402 not enough balance, 403 not open to your organisation, 404 not found (or not yours), 409 the resource is busy (a
   dataset in use, a checkpoint still uploading), 410 gone (expired), 422 a request the server refuses (bad value, a
-  setting the model does not take; the message names it), 429 a limit (10 open jobs, 50 datasets) or too many requests in a
+  setting the model does not take; the message names it), 429 a limit (10 open jobs, 200 datasets, each version counting as one) or too many requests in a
   minute.
 - Retries: reads, `POST /v1/training/jobs` with an `Idempotency-Key` header, and cancels are safe to retry on
   connection errors and 429 / 502 / 503 / 504. The same `Idempotency-Key` with the same body returns the same job;
@@ -48,23 +51,24 @@ and `image` / `video` on the models that take them), `tools` (whether it trains 
 
 | call | does |
 |---|---|
-| `POST /v1/datasets` `{"name", "bytes", "images": false}` | reserves an upload. Returns the dataset (`state: "uploading"`) with `upload_url` and `upload_headers` (one `PUT` of the file), or `part_urls` for a large file (multipart, then `complete`). `images: true` means the upload is a bundle (a tar of the samples and their image and video files, as the SDK writes it) |
+| `POST /v1/datasets` `{"name", "bytes", "images": false, "version_of"?}` | reserves an upload. With `version_of` (the id of any version of one of your datasets, not a sample one) it is that dataset's next version, under its name; its `version` is set when it is ready. A deleted version as `version_of` gets 410 `dataset_deleted`: name one that is not. Returns the dataset (`state: "uploading"`) with `upload_url` and `upload_headers` (one `PUT` of the file), or `part_urls` for a large file (multipart, then `complete`). `images: true` means the upload is a bundle (a tar of the samples and their image and video files, as the SDK writes it) |
 | `POST /v1/datasets/{id}/complete` | after the upload: the server's check starts (`checking`, then `ready` or `invalid`) |
-| `GET /v1/datasets`, `GET /v1/datasets/{id}` | your datasets and the sample datasets: `id`, `name`, `state`, `samples`, `est_tokens`, `too_long`, `tokens` (`{model: {total, max, over: {max_seq_len: count}}}`), `estimated` (data.md), `errors`, `kind` (`chat`, `rl`, `preference`, `images`), `images`, `videos`, `tools`, `sample`, `validation`, `source`, `converted_from` |
-| `DELETE /v1/datasets/{id}` | 409 while an unfinished job uses it |
+| `GET /v1/datasets`, `GET /v1/datasets/{id}` | your datasets and the sample datasets: `id`, `name`, `state`, `samples`, `est_tokens`, `too_long`, `tokens` (`{model: {total, max, over: {max_seq_len: count}}}`), `estimated` (data.md), `errors`, `kind` (`chat`, `rl`, `preference`, `images`), `images`, `videos`, `tools`, `sample`, `validation`, `source`, `converted_from`, `family` (its first version's id), `version` (null until ready, and for sample datasets), `latest` (the newest ready version), `same_as` (an older version's number with the same content, or null) |
+| `DELETE /v1/datasets/{id}` | deletes that version; 409 while an unfinished job uses it. Jobs that used it keep its record (`deleted: true`); a new job, a retry or a resume on it gets 410 `dataset_deleted` |
 | `GET /v1/datasets/{id}/download` | a one-hour link to the file as training reads it |
 | `GET /v1/datasets/{id}/plan?model=&layout=&max_seq_len=&batch_size=&tokens_per_gpu=&gradient_accumulation_steps=&train_type=` | the batch a job would train with: `layout`, `gpus`, `batch` (samples a step), `pack_len`, `tokens_per_gpu`, `micro_steps`, `steps_per_epoch`, `min_batch`, `efficient`, `fits`; 409 for an `estimated` dataset before the model's first job |
 | `POST /v1/datasets/huggingface/splits` `{"url", "hf_token"?}` | `{"repo", "splits": [{"config", "split", "rows", "bytes"}]}` |
-| `POST /v1/datasets/huggingface` `{"url", "config", "split", "name"?, "hf_token"?}` | imports one split (`importing`, then `checking`) |
+| `POST /v1/datasets/huggingface` `{"url", "config", "split", "name"?, "hf_token"?, "version_of"?}` | imports one split (`importing`, then `checking`) |
 
-The file format is in data.md, images and videos in media.md. Limits: 50 datasets, 10 GB a file, 20 GB a bundle.
+The file format is in data.md, images and videos in media.md. Limits: 200 datasets (each version counts as one), 10 GB a file, 20 GB a bundle.
 
 ## Training jobs
 
 `POST /v1/training/estimate` and `POST /v1/training/plan` take the same body as `POST /v1/training/jobs` and start
 nothing: `estimate` returns the price (`tokens`, `price_per_mtok`, `credits` held, `balance`, `enough`, `metered`,
-`params`, `steps`, `truncated_samples`, `warnings`, `video`); `plan` returns the checks only (`params`, `steps`,
-`truncated_samples`, `warnings`). For a request `jobs` would refuse, `plan` answers 422 and `estimate` answers 200
+`params`, `steps`, `truncated_samples`, `warnings`, `video`, `config`, `config_layout`); `plan` returns the checks only
+(`params`, `steps`, `truncated_samples`, `warnings`, `config`, `config_layout`). `config` is the training config the
+engine would get, in the form of a job's `config` (JSON text, paths hidden), and `config_layout` the setup it is for. For a request `jobs` would refuse, `plan` answers 422 and `estimate` answers 200
 with `valid: false` and the reason in `error` (a sentence, or a list naming each wrong field); the SDK raises
 `APIError` 422 for both.
 
@@ -86,7 +90,7 @@ All optional. "Model's" means the model's template: `GET /v1/models` shows it un
 | key | default | allowed | method |
 |---|---|---|---|
 | `train_type` | `"full"` | `full`, `lora`, `grpo`, `dpo` | |
-| `learning_rate` | 1e-5 (lora 1e-4, grpo 1e-6, dpo the model's) | > 0, up to 1e-3 | all |
+| `learning_rate` | 1e-5 (lora 1e-4, grpo 1e-6 or 1e-5 with `lora_rank`, dpo the model's) | > 0, up to 1e-3 | all |
 | `num_train_epochs` | 1 | 1-20 | full, lora, dpo |
 | `max_steps` | | 1-100,000; with epochs, whichever comes first; required for grpo (rounds) | all |
 | `lr_scheduler_type` | `"cosine"` (grpo `"constant"`) | `cosine`, `linear`, `constant`; `constant` has no warmup | all |
@@ -100,11 +104,11 @@ All optional. "Model's" means the model's template: `GET /v1/models` shows it un
 | `batch_size` | each GPU packs `max_tokens_per_gpu` tokens | samples a step (grpo: prompts a round, up to 256), multiple of 8 and of the GPUs, 8-8,192; where `batch_size` is true in `/v1/models` | full, lora, grpo |
 | `tokens_per_gpu` | model's (`max_tokens_per_gpu`) | each GPU's packed row a micro-step: 8,192 up to `max_tokens_per_gpu`, at least the dataset's longest sample; not with `batch_size` | full, lora, dpo (where `max_tokens_per_gpu` is set) |
 | `gradient_accumulation_steps` | 1 | 1-64 micro-steps an optimizer step; not with `batch_size` (which is split into micro-steps itself) | full, lora, dpo (as above) |
-| `lora_rank` | 32 | 1-512 | lora |
-| `lora_alpha` | 64 | 1-2048 | lora |
+| `lora_rank` | 32 (grpo: unset, all weights train) | 1-512 | lora, grpo |
+| `lora_alpha` | 64 | 1-2048 | lora, grpo (with `lora_rank`) |
 | `lora_dropout` | model's | 0-0.5 | lora |
-| `lora_save` | model's | `adapter` (peft adapters alone) or `merged` (the full model) | lora |
-| `train_attn`, `train_mlp` | true | false: no LoRA adapters on the attention / the MLP layers (Tinker's flags; not both false); on `qwen3.5-4b`, `qwen3.5-9b`, `qwen3.5-9b-base`, `qwen3.8-27b`, `muse-glimmer-30b` | lora |
+| `lora_save` | model's | `adapter` (peft adapters alone) or `merged` (the full model) | lora, grpo (with `lora_rank`) |
+| `train_attn`, `train_mlp` | true | false: no LoRA adapters on the attention / the MLP layers (Tinker's flags; not both false); on `qwen3.5-4b`, `qwen3.5-9b`, `qwen3.5-9b-base`, `qwen3.8-27b`, `muse-glimmer-30b` | lora, grpo (with `lora_rank`) |
 | `train_vision` | false | `true` adds LoRA adapters to the vision encoder's linear layers; on models whose `input` lists `image` | lora |
 | `train_unembed` | false | `true` trains `embed_tokens` and `lm_head` as full parameters alongside LoRA (`modules_to_save`) | lora |
 | `train_norm` | false | `true` trains layer-norm weights as full parameters alongside LoRA (`modules_to_save`) | lora |
@@ -116,7 +120,7 @@ All optional. "Model's" means the model's template: `GET /v1/models` shows it un
 | `eval_steps` | about 10 evaluations | steps between validation passes | full, lora |
 | `video_fps`, `video_max_frames`, `video_frame_tokens` | the model's | media.md | full, lora, grpo |
 | `image_tokens` | 512 | 512, 1024 or 2048 on the Qwen models that take it (media.md) | full, lora, RL runs |
-| `reward` | | `boxed`, `exact`; required | grpo |
+| `reward` | | `boxed`, `exact`, `remote`; required | grpo |
 | `num_generations` | 8 | 2-16 | grpo |
 | `max_completion_length` | 8192 | 256-8192 | grpo |
 | `temperature` | 1.0 | > 0, up to 2 | grpo |
@@ -132,7 +136,7 @@ refused with the reason.
 | call | returns |
 |---|---|
 | `GET /v1/training/jobs` | your organisation's jobs, newest first |
-| `GET /v1/training/jobs/{id}` | `id`, `name`, `tags`, `state` (`queued`, `submitting`, `pending`, `running`, `succeeded`, `failed`, `cancelled`), `model`, `layout`, `dataset_id`, `params`, `metrics`, `checkpoint`, `error`, `done`, `checkpoint_ready`, `timeline`, `notices`, `tokens_trained`, `config` |
+| `GET /v1/training/jobs/{id}` | `id`, `name`, `tags`, `state` (`queued`, `submitting`, `pending`, `running`, `succeeded`, `failed`, `cancelled`), `model`, `layout`, `dataset_id`, `dataset` and `val_dataset` (`{id, name, version, sha256, deleted}`: the exact versions it trains and validates on; `val_dataset` null without one), `params`, `metrics`, `checkpoint`, `error`, `done`, `checkpoint_ready`, `timeline`, `notices`, `tokens_trained`, `config` |
 | `GET /v1/training/jobs/{id}/progress` | `phase`, `jobs_ahead`, `training` (step, ETA), `checkpoint` (stage, bytes), `timeline`, `last_activity`, `idle_seconds` |
 | `GET /v1/training/jobs/{id}/events?after=&limit=` | `{events: [{seq, ts, type, data}], next_cursor}`: `job.state`, `training.step`, `training.validation`, `checkpoint.stage`, ...; poll with `after` = the last `seq` |
 | `GET /v1/training/jobs/{id}/metrics` | per step: `step`, `total_steps`, `loss`, `val_loss`, `lr`, `step_time_s`, `tokens_per_s_per_gpu`, `tokens_per_s_total`, `samples`, `real_tokens`, `trained_tokens`, `padding_tokens`, `ts` (grpo adds the reward fields) |
@@ -143,9 +147,9 @@ refused with the reason.
 | `POST /v1/checkpoints/{id}/parts` `{"name", "parts": [1, 2, ...]}` | `urls`: one to `PUT` each of those parts of the file to (`part_bytes` each, the last one shorter), good for 30 minutes |
 | `POST /v1/checkpoints/{id}/complete` | joins the parts and checks the tensors against the model: `state` `ready`, or `invalid` with `errors` |
 | `GET /v1/checkpoints[/{id}]`, `DELETE /v1/checkpoints/{id}` | uploaded checkpoints; one is kept 30 days after its upload (`expires`) |
-| `GET /v1/training/jobs/{id}/checkpoint` | `step`, `bytes`, `expires`, `files` (`name`, `bytes`, `sha256`, `url`: a 24-hour link). 409 while uploading, 410 after 30 days |
+| `GET /v1/training/jobs/{id}/checkpoint` | `step`, `bytes`, `expires`, `files` (`name`, `bytes`, `sha256`, `url`: a link of up to 6 hours). 409 while uploading, 410 after 30 days |
 | `GET /v1/training/jobs/{id}/manifest`, `.../export`, `.../trace`, `.../telemetry` | the sha256 manifest, the job record as a zip, a per-rank Chrome trace, GPU and host utilisation |
-| `GET /v1/training/jobs/{id}/rollouts`, `POST .../rollouts/{batch_id}/scores` `{"scores": [...]}` | remote-reward grpo: the batch waiting for scores, and its scores (rl.md) |
+| `GET /v1/training/jobs/{id}/rollouts?limit=1..8`, `POST .../rollouts/{batch_id}/scores` `{"scores": [...]}` | remote-reward grpo: `{state, batches: [{id, created, prompts, items}]}`, the oldest batches waiting for scores (at most `limit`, default 1; past the first, only as many as fit in 32 MB together); and a batch's scores: `{id, scored}` (`scored` 0 once the job has ended or for a dropped batch), 422 unless one number per item, each from -1,000,000 to 1,000,000 (text and booleans refused), 409 for scores other than those a batch already has; 404 for an unknown job or batch, or another organisation's job; a job that has ended lists no batches (rl.md) |
 | `POST /v1/training/jobs/{id}/exports` `{"target": "huggingface", "repo", "token", "private"}` or `{"target": "s3", "bucket", "prefix", "region", "endpoint_url", "access_key_id", "secret_access_key"}` | starts copying the checkpoint there (201): `id`, `state` `queued`, `target` without the credentials. 409 once the checkpoint is gone, 429 while this checkpoint's export or the organisation's limit of exports runs |
 | `GET /v1/training/jobs/{id}/exports` | every export of the job, oldest first: `id`, `state` (`queued`, `copying`, `done`, `failed`), `target`, `bytes_done`, `bytes_total`, `files` (`name`, `bytes`, `sha256`), `error` |
 
@@ -153,7 +157,7 @@ refused with the reason.
 
 | call | does |
 |---|---|
-| `POST /v1/training/sessions/estimate` `{"model", "max_hours"}` | `credits` held for `max_hours` (returned when the run stops; it pays for its tokens), `balance`, `enough` |
+| `POST /v1/training/sessions/estimate` `{"model", "max_hours"}` | `credits` held for `max_hours` (returned when the run stops; it pays for its tokens, or by time (serverless-rl.md)), `balance`, `enough` |
 | `POST /v1/training/sessions` | starts a run: `model`, `max_hours` (required), `max_context` (2,048 to `max_seq_len` of the model's `interactive` method; 65,536 if unset, or the model's limit if lower; 16,384 with `images`), `max_grad_norm`, `grad_clip`, `idle_timeout` (60-14,400 s), `lora_rank` (LoRA adapters instead of all weights; with it `lora_alpha`, `lora_save`, `train_attn`, `train_mlp`), `images`, `video_fps` / `video_max_frames` / `video_frame_tokens`, `image_tokens` (with `images`), `name`, `tags` |
 | `GET /v1/training/sessions`, `GET /v1/training/sessions/{id}` | `id`, `state` (`queued`, `starting`, `ready`, `closing`, `closed`, `failed`), `model`, `params`, `ready`, `token_prices`, `usage` (its tokens so far by kind), `close_requested`, `checkpoint`, `error`, `images` |
 | `POST /v1/training/sessions/{id}/close` | the run stops; the model is saved if it trained a step |
@@ -190,6 +194,6 @@ For a signed-in console session only: an API key gets 403 (`api_key_not_allowed`
 
 | call | does |
 |---|---|
-| `GET /v1/keys` | your organisation's keys (never the secret) |
+| `GET /v1/keys` | active keys by default. Use `?include_revoked=1` to include revoked keys. Owners see all keys in their organisation. Other users see only keys they created. Each key includes `revoked_at`, which is `null` for active keys or the revocation time in Unix seconds. The secret is never returned |
 | `POST /v1/keys` `{"name"}` | a new key; its secret is returned once. Organisation owners only |
 | `DELETE /v1/keys/{id}` | revokes a key |
