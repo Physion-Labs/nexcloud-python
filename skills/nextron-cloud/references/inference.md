@@ -105,9 +105,11 @@ reply = llm.chat.completions.create(model="any", messages=[{"role": "user", "con
 - `qwen4-35b-a3b` with thinking on returns its reasoning apart as well (the message's `reasoning`), and takes how
   much to think beside it: `extra_body={"chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "low"}}`
   (`low`, `high` or `xhigh`; `high` when unset).
-- `stream=True` streams the answer as it is generated; a long answer should stream. Without it, one call must finish
-  in about 90 seconds through the public API: keep `max_tokens` moderate, and send large batches with `connect`
-  instead (it polls, so it has no such limit).
+- `stream=True` streams the answer as it is generated; a long answer should stream. Without it, one call gets up to
+  about 100 seconds. A `400` with `error.code` `reply_not_finished` means the original request may still be
+  generating and may be charged, and sending it again starts a separate request. A `503` whose `detail` is
+  "the run's cluster did not take the call in time; nothing was generated: send the call again" can be sent again. Keep
+  `max_tokens` moderate, and send large batches with `connect` instead (it polls, so it has no such limit).
 
 The models that can be served list `inference` in `client.models()[i].methods`.
 

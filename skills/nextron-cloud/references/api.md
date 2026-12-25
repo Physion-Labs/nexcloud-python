@@ -35,6 +35,13 @@ connections. Reads, job creation and cancel are retried on connection errors and
 
 ## Jobs
 
+Pass `params={"optimizer": "muon"}` to `jobs.estimate` and `jobs.create` for full SFT on compatible
+models. The CLI equivalent is `--param optimizer=muon`. Omit it to keep the template default (AdamW),
+or set `"adamw"` explicitly. Muon updates eligible matrices with Moonlight scaling and uses AdamW for other parameters.
+Both use the same learning rate. On supported MoE models, `optimizer.muon_experts` in the estimated
+config tells you whether expert matrices use Muon. Each update needs a single micro-step.
+Check model, dataset and batch compatibility with `jobs.estimate` before submitting. Incompatible settings return 422.
+
 | call | does |
 |---|---|
 | `jobs.estimate(*, model, dataset_id, layout="auto", params=None)` | `Estimate`: `tokens`, `price_per_mtok`, `credits` (held, US cents), `balance`, `enough`, `metered`, `params`, `steps`, `truncated_samples`, `warnings`, `video` (the video settings, for a dataset with videos), `config` (the training config the engine would get, as `Job.config`) and `config_layout` (the setup it is for); raises `APIError` 422 when the job would be refused |

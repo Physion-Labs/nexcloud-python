@@ -1187,3 +1187,21 @@ def test_versions_on_a_server_without_versions_says_so(make_client):
     with pytest.raises(NexTronError, match=r"does not report dataset versions: use datasets.get\(id\)"):
         client.datasets.versions(old["id"])
     assert [d.id for d in client.datasets.versions(sample["id"])] == [sample["id"]]   # a sample dataset: itself
+
+
+@pytest.mark.parametrize("optimizer", ["muon", "adamw"])
+def test_job_optimizer(make_client, optimizer):
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, body(request)["params"]))
+        if request.url.path.endswith("/estimate"):
+            return httpx.Response(200, json={"metered": True, "tokens": 1, "price_per_mtok": 100, "credits": 1,
+                                             "balance": 5, "enough": True})
+        return httpx.Response(201, json=JOB)
+
+    client = make_client(handler)
+    draft = {"model": "qwen4-35b-a3b", "dataset_id": "ds_1", "params": {"optimizer": optimizer}}
+    client.jobs.estimate(**draft)
+    client.jobs.create(**draft)
+    assert seen == [(f"/v1/training/{route}", {"optimizer": optimizer}) for route in ("estimate", "jobs")]

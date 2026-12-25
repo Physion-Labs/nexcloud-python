@@ -2,6 +2,17 @@
 
 <!-- towncrier release notes start -->
 
+## [0.3.1] - 2026-12-24
+
+### Features
+
+- Full SFT jobs can request Muon with `params={"optimizer": "muon"}` or `--param optimizer=muon` in the CLI. Check model and batch compatibility with `jobs.estimate` first. Existing jobs keep the AdamW default.
+
+### Guide updates
+
+- Stream long inference replies. A non-streaming call has about 100 seconds to finish. A `400 reply_not_finished` can mean generation is still running and may be billed. Retrying starts a separate request.
+- Check `methods.inference.max_seq_len` before training a model you plan to host. The [training guide](skills/nextron-cloud/references/training.md) explains the `NOT_HOSTED` and `HOSTED_SHORTER` warnings.
+
 ## [0.3.0] - 2026-12-22
 
 ### Features

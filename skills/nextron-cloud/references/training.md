@@ -23,6 +23,12 @@ Pick by: the method you need, a `max_seq_len` that holds the data (`dataset.toke
 Longer-context versions are separate ids (for example `...-256k`, or `qwen4-35b-a3b-1m` for samples up to 1M tokens)
 with their own price.
 
+To host the trained model on NexCloud afterwards ([inference.md](inference.md)), check that before you train: the model
+must list `inference` in its `methods`, and `methods.inference.max_seq_len` is the longest prompt and reply together,
+which can be shorter than the samples it trains. The Models page of the console shows the same. A model without
+`inference` cannot be hosted on NexCloud yet; you can still download the trained weights. The estimate warns of either
+(`NOT_HOSTED`, `HOSTED_SHORTER`): tell the owner before the job starts.
+
 ## Methods
 
 - **full**: every weight trained; FP32 master weights, gradients and AdamW states, BF16 compute.
@@ -48,9 +54,8 @@ nextron-cloud jobs create --model qwen3.8-27b --dataset ds_... --method lora --p
 you uploaded (`ckpt_...`, [checkpoints.md](checkpoints.md)). The job or RL run must be yours, of the same model and
 finished without an error (an RL run must have trained at least one step), and its checkpoint must still be stored
 (30 days after its upload). In the first 7 days the model is still on the cluster that trained it and the new job starts at
-once; after that it is fetched from storage first, which takes some minutes and is not billed. The models with expert
-parallelism (120B and up) do not take it yet: `nextron-cloud models` shows `from_job` for each model. The price is the
-model's own.
+once; after that it is fetched from storage first, which takes some minutes and is not billed. Not every model takes it:
+`nextron-cloud models` shows `from_job` for each model. The price is the model's own.
 
 ### Resume a failed job
 
@@ -84,6 +89,7 @@ All optional; the server fills the rest from a tested recipe for the model.
 | `learning_rate` | 1e-5, LoRA 1e-4 | up to 1e-3. The defaults are the starting points to sweep from |
 | `lr_scheduler_type` | `"cosine"` | `"cosine"`, `"linear"`, `"constant"` |
 | `warmup_ratio` | 0.03 | 0-0.5 |
+| `optimizer` | `adamw` | `adamw` or `muon`. Muon requires compatible full SFT with one micro-step per update. Check `jobs.estimate` with the same params first. |
 | `weight_decay` | 0.1 | 0-1 |
 | `batch_size` | see below | samples per optimizer step, multiple of 8 and of the GPU count; only where `models()` says `batch_size` |
 | `max_seq_len` | the method's longest | 32768, 65536, 131072, 262144, 1048576, up to the method's `max_seq_len` |
@@ -167,7 +173,7 @@ A dataset under one step's tokens (see above; for example a few thousand short s
 - `estimate` runs the same checks as `create` and raises `APIError` (422) with the reason when the job would be
   refused. Otherwise it also returns `params` (the settings it would run with), `steps` (about how many optimizer
   steps; None for the large models with a tuned pack), `truncated_samples` and `warnings` (`FEW_STEPS`,
-  `SAMPLES_TRUNCATED`).
+  `SAMPLES_TRUNCATED`, `NOT_HOSTED`, `HOSTED_SHORTER`).
 - After a job ends, `jobs.billing(job_id)` gives what it held and was charged (`charged_credits`, US cents).
 - Training time ≈ tokens / (`tokens_per_s_per_gpu` × GPUs), plus fixed time around it (medians of past jobs):
 

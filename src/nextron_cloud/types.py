@@ -461,6 +461,7 @@ class CheckpointExport(_Model):
 class TrainingParams(TypedDict, total=False):
     """The settings a job can change; the server fills in the rest."""
     train_type: Literal["full", "lora", "grpo", "dpo"]
+    optimizer: Literal["adamw", "muon"]
     learning_rate: float
     num_train_epochs: int
     max_steps: int

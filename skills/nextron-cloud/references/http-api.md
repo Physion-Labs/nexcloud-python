@@ -174,7 +174,7 @@ refused with the reason.
 | `POST /v1/inference` `{"job_id" or "model", "max_hours", "idle_timeout"?, "images"?, "name"?, "tags"?}` | serves a job's model (a job that succeeded in the last 7 days), or a base model with inference in its `methods` |
 | `GET /v1/inference`, `GET /v1/inference/{id}`, `POST /v1/inference/{id}/stop` | as for RL runs |
 | `POST /v1/inference/{id}/images` `{"dataset_id"}` | images and videos for a run started with `images` |
-| `/v1/inference/{id}/v1/chat/completions`, `.../v1/completions`, `.../v1/models` | OpenAI's API: the base URL is `/v1/inference/{id}/v1`, the key your NexCloud key |
+| `/v1/inference/{id}/v1/chat/completions`, `.../v1/completions`, `.../v1/models` | OpenAI's API: the base URL is `/v1/inference/{id}/v1`, the key your NexCloud key. A chat or completion without `stream` gets up to about 100 seconds. A `400` with `error.code` `reply_not_finished` means the original request may still be generating and may be charged; sending it again starts a separate request. A `503` whose `detail` is "the run's cluster did not take the call in time; nothing was generated: send the call again" can be sent again |
 | `/v1/inference/{id}/nextron/v1/...` | `sample` and `batches/{id}` for a whole batch of prompts |
 
 ## Support requests
