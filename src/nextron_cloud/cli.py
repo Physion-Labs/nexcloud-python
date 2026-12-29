@@ -1,4 +1,4 @@
-"""`nextron-cloud`: the SDK from a shell. Every command prints JSON."""
+"""`nexcloud`: the SDK from a shell. Every command prints JSON."""
 from __future__ import annotations
 
 import argparse
@@ -118,7 +118,7 @@ def _datasets_list(client: NexTron, args: argparse.Namespace) -> Any:
     if args.model:
         models = {m.id: m for m in client.models()}
         if args.model not in models:
-            raise SystemExit(f"unknown model {args.model}; see nextron-cloud models")
+            raise SystemExit(f"unknown model {args.model}; see nexcloud models")
         max_seq_len = max(method.max_seq_len for method in models[args.model].methods.values())
     over_column = f"over_{max_seq_len}" if max_seq_len else "over_max_seq_len"
     print("\t".join(["id", "name", "state", "samples", "validation", "tokens", "longest", over_column, "version"]))
@@ -190,7 +190,7 @@ def _rl_start(client: NexTron, args: argparse.Namespace) -> Any:
     if not args.yes:
         estimate = client.rl.estimate(model=args.model, max_hours=args.max_hours)
         if estimate.credits is None:   # nothing to hold: the model has no RL runs
-            raise SystemExit(f"{args.model} has no Serverless RL; `nextron-cloud models` lists each model's methods")
+            raise SystemExit(f"{args.model} has no Serverless RL; `nexcloud models` lists each model's methods")
         _print({"price": _token_price(client, args.model, "interactive"), "estimate": _hold(estimate), "created": False,
                 "next": "show the cost to the owner; rerun with --yes to start the RL run"})
         sys.exit(3)
@@ -229,7 +229,7 @@ def _inference_start(client: NexTron, args: argparse.Namespace) -> Any:
         estimate = client.inference.estimate(job_id=args.job, model=args.model, max_hours=args.max_hours)
         if estimate.credits is None:   # nothing to hold: the model has no inference runs
             served = args.model or f"the model of {args.job}"
-            raise SystemExit(f"{served} has no inference; `nextron-cloud models` lists each model's methods")
+            raise SystemExit(f"{served} has no inference; `nexcloud models` lists each model's methods")
         model = args.model or client._get(f"/v1/training/jobs/{args.job}")["model"]
         _print({"price": _token_price(client, model, "inference"), "estimate": _hold(estimate), "created": False,
                 "next": "show the cost to the owner; rerun with --yes to start the inference run"})
@@ -436,6 +436,9 @@ def _parser() -> argparse.ArgumentParser:
         cmd = jobs.add_parser(name)
         cmd.add_argument("job_id")
         cmd.set_defaults(run=run)
+    cmd = jobs.add_parser("delete-checkpoint", help="delete a finished job's checkpoint for good: permanent, it cannot be undone")
+    cmd.add_argument("job_id")
+    cmd.set_defaults(run=lambda c, a: c.jobs.delete_checkpoint(a.job_id))
     cmd = jobs.add_parser("events", help="the job's events as JSON lines")
     cmd.add_argument("job_id")
     cmd.add_argument("--after", type=int, default=0, help="the last seq already read")
@@ -549,7 +552,7 @@ def _parser() -> argparse.ArgumentParser:
     cmd = inference.add_parser("start", help="price for --max-hours, then start with --yes")
     served = cmd.add_mutually_exclusive_group(required=True)
     served.add_argument("--job", help="a training job or RL run that succeeded in the last 7 days, or <RL run>/<name>: what a run saved under a name")
-    served.add_argument("--model", help="a base model, with no training job (`nextron-cloud models`: those with inference)")
+    served.add_argument("--model", help="a base model, with no training job (`nexcloud models`: those with inference)")
     cmd.add_argument("--max-hours", type=_positive(float), required=True, help="the run stops itself after this long")
     cmd.add_argument("--idle-timeout", type=_positive(int), help="seconds without a request before it stops (default 1800)")
     cmd.add_argument("--name", help="your label for the run")

@@ -2,7 +2,7 @@
 
 ## Choose a model
 
-`client.models()` (CLI `nextron-cloud models`) is the live list. Per model:
+`client.models()` (CLI `nexcloud models`) is the live list. Per model:
 
 - `methods`: the ways it trains or serves (`full`, `lora`, `dpo`, `grpo`, `interactive` for Serverless RL, `inference`). `full` and `lora` each have `max_seq_len` (the longest sample it trains), `price_per_mtok` (US cents
   per million tokens trained) and `layouts` (GPU setups, in the order `layout="auto"` tries them).
@@ -47,7 +47,7 @@ A job can train on from the model another job saved instead of from the base mod
 LoRA on a full fine-tune, a second pass on new data.
 
 ```bash
-nextron-cloud jobs create --model qwen3.8-27b --dataset ds_... --method lora --param from_job=job_... --yes
+nexcloud jobs create --model qwen3.8-27b --dataset ds_... --param train_type=lora --param from_job=job_... --yes
 ```
 
 `from_job` also takes an RL run (`rl_...`), so an RL run can go on from where an earlier one stopped, and a checkpoint
@@ -55,17 +55,17 @@ you uploaded (`ckpt_...`, [checkpoints.md](checkpoints.md)). The job or RL run m
 finished without an error (an RL run must have trained at least one step), and its checkpoint must still be stored
 (30 days after its upload). In the first 7 days the model is still on the cluster that trained it and the new job starts at
 once; after that it is fetched from storage first, which takes some minutes and is not billed. Not every model takes it:
-`nextron-cloud models` shows `from_job` for each model. The price is the model's own.
+`nexcloud models` shows `from_job` for each model. The price is the model's own.
 
 ### Resume a failed job
 
 A long job saves its state about every half hour while it trains (the weights, the optimizer and its place in the
-data), on the models that list `resume` in `nextron-cloud models`. If a node fails, the job goes back in the queue and
+data), on the models that list `resume` in `nexcloud models`. If a node fails, the job goes back in the queue and
 goes on from its last save by itself. If the job fails, `jobs get` shows the step of that save as `resumable_step`,
 and a new job can go on from it:
 
 ```bash
-nextron-cloud jobs resume job_...
+nexcloud jobs resume job_...
 ```
 
 ```python
@@ -203,7 +203,7 @@ A dataset under one step's tokens (see above; for example a few thousand short s
   on `val_loss`, not training loss. Keep a separate **test set** that is never uploaded for the final comparison with
   the base model: the validation set steers your choices, so it is no longer an unbiased judge.
 - **Sweeps:** an account can have 10 jobs queued or running, and they hold at most 2 GPU nodes at once: the rest wait
-  in the queue. Submit the whole sweep (`nextron-cloud sweep`, below),
+  in the queue. Submit the whole sweep (`nexcloud sweep`, below),
   then wait; jobs queue when GPUs are busy and run in submission order. `jobs.list()` returns every job of the
   organisation, other members' and older runs included, so find yours by tag.
 - **A budget** means what is charged, but plan with the estimates (`credits`, what is held): the charge stays close
@@ -219,12 +219,12 @@ A dataset under one step's tokens (see above; for example a few thousand short s
 A sweep is one job per combination of values; its jobs are named after their settings and tagged `sweep:<name>`:
 
 ```bash
-nextron-cloud sweep --name support-lr --model qwen3.8-27b --dataset ds_... --layout 1x8-h100 \
+nexcloud sweep --name support-lr --model qwen3.8-27b --dataset ds_... --layout 1x8-h100 \
     --param train_type=lora --param val_dataset_id=ds_... --grid learning_rate=5e-5,1e-4,2e-4 --grid num_train_epochs=2,4
 # prints every job's estimate and the total (exit code 3); after the owner agrees, add --yes
-nextron-cloud report --tag sweep:support-lr --table     # steps, loss, best val_loss and its step, tokens, minutes
+nexcloud report --tag sweep:support-lr --table     # steps, loss, best val_loss and its step, tokens, minutes
 ```
 
-From Python: `nextron_cloud.experiments.sweep(client, name=..., model=..., dataset_id=..., axes={...}, params={...},
+From Python: `nexcloud.experiments.sweep(client, name=..., model=..., dataset_id=..., axes={...}, params={...},
 start=False)` returns the estimates; `start=True` creates the jobs. Starting the same sweep again creates nothing new.
 `experiments.report(client, tag=...)` returns the comparison rows.

@@ -1,5 +1,5 @@
 [project]
-name = "nextron-cloud"
+name = "nexcloud"
 dynamic = ["version"]
 description = "Official Python client for the NexCloud fine-tuning API."
 readme = "README.md"
@@ -26,9 +26,11 @@ nextron = "nextron_cloud.cli:main"
 nextron-cloud = "nextron_cloud.cli:main"
 
 [project.urls]
-Changelog = "https://github.com/Physion-Labs/nextron-python/blob/main/CHANGELOG.md"
-Homepage = "https://nexcloud.physionlabs.ai"
-Issues = "https://github.com/Physion-Labs/nextron-python/issues"
+Homepage = "https://physionlabs.ai/nexcloud"
+Documentation = "https://docs.physionlabs.ai/nexcloud/overview"
+Console = "https://nexcloud.physionlabs.ai"
+Changelog = "https://github.com/Physion-Labs/nexcloud-python/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Physion-Labs/nexcloud-python/issues"
 
 [dependency-groups]
 dev = ["pytest>=8.0", "mypy>=1.13", "av>=17.1"]   # av writes the MP4 files of the video tests
@@ -46,7 +48,7 @@ only-include = ["src", "skills", "README.md", "LICENSE", "CHANGELOG.md", "pyproj
 [tool.hatch.build.targets.wheel]
 packages = ["src/nextron_cloud", "src/nexcloud"]
 
-# The agent guide ships inside the package: `nextron-cloud guide` prints it after a plain pip install.
+# The agent guide ships inside the package: `nexcloud guide` prints it after a plain pip install.
 [tool.hatch.build.targets.wheel.force-include]
 "skills/nextron-cloud" = "nextron_cloud/guide"
 

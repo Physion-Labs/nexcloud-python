@@ -1,6 +1,6 @@
 {
-  "name": "nextron",
+  "name": "nexcloud",
   "owner": { "name": "Physion Labs", "email": "support@physionlabs.ai" },
   "metadata": { "description": "Claude Code skills for NexCloud.", "version": "0.1.0" },
-  "plugins": [{ "name": "nextron-cloud", "description": "Fine-tune open models on NexCloud.", "source": "./", "strict": true }]
+  "plugins": [{ "name": "nexcloud", "description": "Fine-tune open models on NexCloud.", "source": "./", "strict": true }]
 }

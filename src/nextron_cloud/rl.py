@@ -96,13 +96,13 @@ class RL:
 
     def saves(self, run_id: str | None = None) -> builtins.list[RLSave]:
         """What the run saved under a name while it ran (`save_state` of the `tinker` SDK), oldest first; without a
-        run, every save your organisation still keeps, newest first. A save is kept 30 days unless `keep_save` or
+        run, every kept save your key can see, newest first. A save is kept 30 days unless `keep_save` or
         `save_state`'s `ttl_seconds` set less, and a job or RL run starts from it with `from_job="<run_id>/<name>"`."""
         path = f"/v1/training/sessions/{run_id}/saves" if run_id else "/v1/training/saves"
         return [RLSave.model_validate(x) for x in self._client._get(path)]
 
     def save(self, run_id: str, name: str) -> RLSave:
-        """One save with its files and 24-hour links."""
+        """One save with its files and links of up to 6 hours."""
         return RLSave.model_validate(self._client._get(f"/v1/training/sessions/{run_id}/saves/{name}"))
 
     def download_save(self, run_id: str, name: str, dest: str | os.PathLike[str]) -> Path:

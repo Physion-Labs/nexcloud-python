@@ -1,15 +1,15 @@
 """Reinforcement learning on arithmetic with Serverless RL: sample, score in your own code, train.
 
-    read -rs NEXTRON_API_KEY && export NEXTRON_API_KEY   # paste the key: not shown, not kept in shell history
-    python examples/live_loop.py rl_...         # a ready RL run: nextron-cloud rl start / wait
+    read -rs NEXCLOUD_API_KEY && export NEXCLOUD_API_KEY   # paste the key: not shown, not kept in shell history
+    python examples/live_loop.py rl_...         # a ready RL run: nexcloud rl start / wait
 
-Stop the run when you are done: nextron-cloud rl stop rl_... --wait
+Stop the run when you are done: nexcloud rl stop rl_... --wait
 """
 import random
 import re
 import sys
 
-from nextron_cloud import NexTron
+from nexcloud import NexCloud
 
 PROMPT = "What is {a} * {b} + {c}? Think briefly, then give the result as \\boxed{{number}}."
 
@@ -20,7 +20,7 @@ def reward(reply: str, answer: int) -> float:
 
 
 def main() -> None:
-    client = NexTron()
+    client = NexCloud()
     with client.rl.connect(sys.argv[1]) as live:
         for step in range(5):
             problems = [(random.randint(11, 99), random.randint(11, 99), random.randint(1, 999)) for _ in range(64)]

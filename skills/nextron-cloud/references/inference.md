@@ -53,7 +53,7 @@ a fine-tune right after training, and download it (checkpoints.md) only when it 
 7 days after training. `--job rl_.../<name>` serves what an RL run saved under a name (serverless-rl.md, "Saves during
 a run"), also while that run is still open. Billed by its tokens, like an RL run's sampling: prompt tokens read, cached prompt tokens and
 generated tokens, at the model's `token_prices` (`inference start` without `--yes` prints them; an answer's `usage`
-names its cached prompt tokens); loading the model is not billed, and idle time only when the run is charged by time (serverless-rl.md, "Start and stop"). `nextron-cloud jobs billing inf_...`
+names its cached prompt tokens); loading the model is not billed, and idle time only when the run is charged by time (serverless-rl.md, "Start and stop"). `nexcloud jobs billing inf_...`
 (`jobs.billing(id)` in Python) shows what the run holds and, once it has ended, what it was charged. A run stops itself after `--max-hours`, or
 after `--idle-timeout` seconds without a request (default 1800).
 
@@ -65,12 +65,12 @@ A run can also serve a base model with no training job, to measure it on your ev
 it with `--model` (a model whose `methods` list `inference`) instead of `--job`.
 
 ```bash
-nextron-cloud inference start --job job_... --max-hours 1          # the price only (exit code 3)
-nextron-cloud inference start --job job_... --max-hours 1 --yes    # prints the run: inf_...
-nextron-cloud inference start --model qwen3.8-27b --max-hours 1 --yes   # or a base model
-nextron-cloud inference wait inf_...                               # until the model is loaded, 3 to 5 minutes
-nextron-cloud inference url inf_...                                # the base URL for an OpenAI client
-nextron-cloud inference stop inf_... --wait                        # always, when you are done
+nexcloud inference start --job job_... --max-hours 1          # the price only (exit code 3)
+nexcloud inference start --job job_... --max-hours 1 --yes    # prints the run: inf_...
+nexcloud inference start --model qwen3.8-27b --max-hours 1 --yes   # or a base model
+nexcloud inference wait inf_...                               # until the model is loaded, 3 to 5 minutes
+nexcloud inference url inf_...                                # the base URL for an OpenAI client
+nexcloud inference stop inf_... --wait                        # always, when you are done
 ```
 
 ## Call it
@@ -78,9 +78,9 @@ nextron-cloud inference stop inf_... --wait                        # always, whe
 Many prompts at once (an evaluation set): `connect` sends a whole batch in one request, as in an RL run.
 
 ```python
-from nextron_cloud import NexTron
+from nexcloud import NexCloud
 
-client = NexTron()
+client = NexCloud()
 with client.inference.connect("inf_...") as live:
     batch = live.sample(prompts, n=1, max_tokens=512, temperature=0)   # prompts: strings or chat message lists
     replies = [group[0].text for group in batch]
@@ -93,7 +93,7 @@ import os
 
 from openai import OpenAI
 
-llm = OpenAI(base_url=client.inference.openai_base_url("inf_..."), api_key=os.environ["NEXTRON_API_KEY"])
+llm = OpenAI(base_url=client.inference.openai_base_url("inf_..."), api_key=os.environ["NEXCLOUD_API_KEY"])
 reply = llm.chat.completions.create(model="any", messages=[{"role": "user", "content": "..."}], max_tokens=512)
 ```
 

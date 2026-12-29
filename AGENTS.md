@@ -3,14 +3,14 @@
 **To run fine-tuning experiments on NexCloud** (no other context needed): read
 [skills/nextron-cloud/SKILL.md](skills/nextron-cloud/SKILL.md) first, then the reference it points to for each step.
 It covers setup and the API key, the rules (ask the owner before anything that costs money), data, training,
-monitoring, checkpoints and evaluation. Install with uv: `uv venv && uv pip install nextron-cloud` (or `uv add
-nextron-cloud` in a uv project; `uv sync` in a clone of this repository), then run commands as `uv run nextron-cloud ...`.
+monitoring, checkpoints and evaluation. Install with uv: `uv venv && uv pip install nexcloud` (or `uv add
+nexcloud` in a uv project; `uv sync` in a clone of this repository), then run commands as `uv run nexcloud ...`.
 
 **Working on this repository:**
 
 - Layout: `src/nextron_cloud/`: `_client.py` (HTTP, retries, errors, `me`/`models`/`layouts`), `datasets.py`,
   `jobs.py`, `rl.py` (Serverless RL: `client.rl`), `live.py` (an RL run's `sample` / `train` calls), `data.py` (sample format, local check, `prepare_file`), `experiments.py` (sweep, report), `types.py`
-  (response models; unknown fields are kept), `cli.py` (`nextron-cloud`). `examples/`: scripts outside the package.
+  (response models; unknown fields are kept), `cli.py` (`nexcloud`). `examples/`: scripts outside the package.
 - Checks: `uv run pytest`, `uv run mypy`. With a key, `uv run python -m nextron_cloud.verify` runs reads, an estimate,
   and one small upload/check/delete without starting a job. `scripts/verify_live.py` remains a wrapper.
 - `data.py` must accept and reject exactly what the server's format check does. Change both together.

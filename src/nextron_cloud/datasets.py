@@ -155,7 +155,7 @@ class Datasets:
         return max(numbered, key=lambda d: d.version or 0)
 
     def download_url(self, dataset_id: str) -> str:
-        """A one-hour link to the dataset as training reads it (after any format conversion)."""
+        """A 15-minute link to the dataset as training reads it (after any format conversion)."""
         return str(self._client._get(f"/v1/datasets/{dataset_id}/download")["url"])
 
     def wait(self, dataset_id: str, *, timeout: float | None = 3600, poll_interval: float = 5) -> Dataset:

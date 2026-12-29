@@ -14,17 +14,17 @@ An RL run is a model loaded on a node of GPUs, kept for you until you stop it. Y
 samples with vLLM and trains all of the model's weights (not an adapter) on the same GPUs. There are two ways to drive
 one: NexCloud's own calls (below, the default) and Tinker's API, for code already written for the `tinker` SDK.
 
-A model that has Serverless RL lists `interactive` under its methods in `nextron-cloud models`, with its
+A model that has Serverless RL lists `interactive` under its methods in `nexcloud models`, with its
 `token_prices`; `rl start` answers "coming soon" for one without it.
 
 ## Start and stop
 
 ```bash
-nextron-cloud rl start --model qwen3.8-27b --max-hours 2                   # the price only: exits 3, starts nothing
-nextron-cloud rl start --model qwen3.8-27b --max-hours 2 --yes             # after the owner agreed
-nextron-cloud rl wait rl_...                                               # 6-12 minutes; progress on stderr
+nexcloud rl start --model qwen3.8-27b --max-hours 2                   # the price only: exits 3, starts nothing
+nexcloud rl start --model qwen3.8-27b --max-hours 2 --yes             # after the owner agreed
+nexcloud rl wait rl_...                                               # 6-12 minutes; progress on stderr
 ...                                                                        # your loop, one of the two ways below
-nextron-cloud rl stop rl_... --wait                                        # stop the run; returns when it has closed
+nexcloud rl stop rl_... --wait                                        # stop the run; returns when it has closed
 ```
 
 An RL run is billed by its tokens, at four prices per million (`token_prices` of the model's `interactive` method, US
@@ -34,7 +34,7 @@ training step trains (a forward pass that only scores counts as `train`). A loop
 every turn has most of its prompt tokens counted as `cached_prefill`: 75-90% in three agent runs of `qwen3.8-27b`
 (2026-12-09). Runs of `qwen4-35b-a3b` read every prompt in full and count none. Starting holds `credits` for `--max-hours`;
 when the run stops, the hold is returned and its tokens are charged. `rl.get(id).usage` is its tokens so far by kind.
-`nextron-cloud jobs billing rl_...` (`jobs.billing(id)` in Python) shows what the run holds and, once it has ended, what it was charged.
+`nexcloud jobs billing rl_...` (`jobs.billing(id)` in Python) shows what the run holds and, once it has ended, what it was charged.
 Loading the model and idle time are not billed. A run is charged by time instead only when its engine reported no
 token counts or its model has no `token_prices`: every second from `ready` until it began to stop (at most
 `--max-hours`, idle time included) at the hourly rate its hold was worked out from; `jobs billing` then shows
@@ -43,9 +43,9 @@ token counts or its model has no `token_prices`: every second from `ready` until
 ## Your loop with this SDK: sample, score, train
 
 ```python
-from nextron_cloud import NexTron
+from nexcloud import NexCloud
 
-client = NexTron()
+client = NexCloud()
 run = client.rl.wait(client.rl.start(model="qwen3.8-27b", max_hours=2).id)
 try:
     with client.rl.connect(run.id) as live:
@@ -81,7 +81,7 @@ finally:
   - where the time went: `idle_s` before the step, then `step_s` = `generation_s` + `train_s` + `client_s`. `client_s` is the run waiting for
     you (scoring, the network): it is not billed, but the run's GPUs wait, so speed up your reward code if it is large;
   - what was trained: `tokens`, `tokens_per_s_per_gpu`, `rows`, `row_fill`; and `session_s`, the run's time so far.
-- Look at what the model writes: `nextron-cloud rl rollouts rl_...` (`client.rl.rollouts(id, step=N)`)
+- Look at what the model writes: `nexcloud rl rollouts rl_...` (`client.rl.rollouts(id, step=N)`)
   shows the best and the worst group of a training call with their rewards, kept by the run itself.
 - Keep a record of the run: `client.rl.connect(id, log_dir="runs/math-1")` appends every step's record to
   `metrics.jsonl` and the first groups it trained (prompts, replies, rewards) to `rollouts.jsonl`. Read a few
@@ -105,7 +105,7 @@ two environment variables point at the run. It sends one request per prompt and 
 every step, so a step takes longer on the wire than with the calls above.
 
 ```bash
-eval "$(nextron-cloud rl env rl_...)"                                      # TINKER_BASE_URL, TINKER_API_KEY
+eval "$(nexcloud rl env rl_...)"                                      # TINKER_BASE_URL, TINKER_API_KEY
 pip install tinker tinker-cookbook
 python -m tinker_cookbook.recipes.math_rl.train env=gsm8k model_name=Qwen/Qwen3.8-27B \
     renderer_name=qwen3_8_disable_thinking loss_fn=importance_sampling learning_rate=1e-6 \
@@ -114,8 +114,8 @@ python -m tinker_cookbook.recipes.math_rl.train env=gsm8k model_name=Qwen/Qwen3.
 
 In Python: `os.environ.update(client.rl.env(run.id))` before `import tinker` (it holds your key: do not
 print it). On `qwen4-35b-a3b` the `tinker` SDK's `get_tokenizer()` cannot load the model's tokenizer:
-`pip install tiktoken xgrammar` and load it with `AutoTokenizer.from_pretrained("Qwen/Qwen4-35B-A3B", trust_remote_code=True)`. [nextron-cookbook](https://github.com/Physion-Labs/nexcloud-cookbook) has tested settings for cookbook
-recipes (`nextron-cookbook run math`), measured results and the full compatibility table.
+`pip install tiktoken xgrammar` and load it with `AutoTokenizer.from_pretrained("Qwen/Qwen4-35B-A3B", trust_remote_code=True)`. [nexcloud-cookbook](https://github.com/Physion-Labs/nexcloud-cookbook) has tested settings for cookbook
+recipes (`nexcloud-cookbook run math`), measured results and the full compatibility table.
 
 ## Rules
 
@@ -134,7 +134,7 @@ recipes (`nextron-cookbook run math`), measured results and the full compatibili
 - One training loop per RL run, driven one way: the `tinker` SDK is refused on a run used through `rl.connect` (and
   the other way round). Two `rl.connect` loops on one run are not told apart, and their steps would mix: start
   another RL run for another loop.
-- `rl env` never prints your key (its line refers to `$NEXTRON_API_KEY`). `client.rl.env()` returns it for
+- `rl env` never prints your key (its line refers to `$NEXCLOUD_API_KEY`). `client.rl.env()` returns it for
   `os.environ`: never print or log that value.
 - Learning rates are for full-parameter training: 1e-6 to 2e-6 for RL on a 27B model, about 10x below LoRA defaults.
 
@@ -166,7 +166,7 @@ with a `sequence_ratio_mask`.
 ### Long context
 
 Multi-turn agents need it: a coding agent with tools fills 16K in 7-28 turns. A model's limit is `max_seq_len` of
-its `interactive` method in `nextron-cloud models`:
+its `interactive` method in `nexcloud models`:
 
 | model | `--max-context` up to | one GPU a sequence up to |
 |---|---|---|
@@ -176,7 +176,7 @@ its `interactive` method in `nextron-cloud models`:
 | `qwen4-35b-a3b` | 1,048,576 | 131,072 |
 
 ```bash
-nextron-cloud rl start --model qwen3.8-27b --max-hours 4 --max-context 131072 --yes
+nexcloud rl start --model qwen3.8-27b --max-hours 4 --max-context 131072 --yes
 ```
 
 `max_context` is fixed for the run and decides how every step trains, so ask for the length you need, not the most:
@@ -212,12 +212,12 @@ The run saves its model once, when it stops. To keep the weights at other moment
 which also saves the optimizer's state), and the save is in storage a few minutes later.
 
 ```bash
-nextron-cloud rl saves rl_...                          # name, step, state (uploading, ready), bytes, expires
-nextron-cloud rl saves                                 # every save you still keep, across runs
-nextron-cloud rl download-save rl_... best ./best      # the model is in ./best/model
-nextron-cloud rl keep-save rl_... best --ttl-seconds 86400
-nextron-cloud rl delete-save rl_... best
-nextron-cloud rl start --model qwen3.8-27b --max-hours 2 --from-job rl_.../best --yes
+nexcloud rl saves rl_...                          # name, step, state (uploading, ready), bytes, expires
+nexcloud rl saves                                 # every save you still keep, across runs
+nexcloud rl download-save rl_... best ./best      # the model is in ./best/model
+nexcloud rl keep-save rl_... best --ttl-seconds 86400
+nexcloud rl delete-save rl_... best
+nexcloud rl start --model qwen3.8-27b --max-hours 2 --from-job rl_.../best --yes
 ```
 
 In Python: `client.rl.saves(run_id)`, `save`, `download_save`, `keep_save`, `delete_save`.
@@ -240,7 +240,7 @@ In Python: `client.rl.saves(run_id)`, `save`, `download_save`, `keep_save`, `del
 ### Prompts with images and videos
 
 The models whose `input` lists `image` (or `video`) take them in a run's prompts; [media.md](media.md) has the
-models, the format and the limits. Start the run with `images=True` (`nextron-cloud rl start ... --images`) and write
+models, the format and the limits. Start the run with `images=True` (`nexcloud rl start ... --images`) and write
 an image or a video as a content part of a user message, as in a dataset:
 
 ```python
@@ -264,7 +264,7 @@ with client.rl.connect(run.id) as live:
 - Not with images or videos: tools in the same prompt, and Tinker's API (`rl.connect` only).
 
 When an RL run that trained at least one step stops, the model is saved and uploaded like a job's checkpoint. The
-run's id works with the job commands: `nextron-cloud jobs wait-checkpoint rl_...`, `jobs download rl_...`,
+run's id works with the job commands: `nexcloud jobs wait-checkpoint rl_...`, `jobs download rl_...`,
 `jobs logs rl_...`.
 
 ## What is not there yet

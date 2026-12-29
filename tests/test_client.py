@@ -293,10 +293,14 @@ def test_a_run_that_saved_no_checkpoint_ends_the_wait_for_one(make_client):
     assert list(client.jobs.events("rl_1", follow=True, until="checkpoint")) == []
 
 
-def test_a_deleted_checkpoint_ends_the_wait_for_one(make_client):
+def test_a_deleted_checkpoint_ends_the_wait_for_one_and_says_who_deleted_it(make_client):
     deleted = JOB | {"state": "succeeded", "checkpoint": {"status": "deleted"}}
-    client = make_client(lambda request: httpx.Response(200, json=deleted))
-    with pytest.raises(NexTronError, match="was deleted"):
+    by_owner = JOB | {"state": "succeeded", "checkpoint": {"status": "deleted", "deleted": 2.0, "by": "owner"}}
+    answers = [deleted, by_owner]
+    client = make_client(lambda request: httpx.Response(200, json=answers.pop(0)))
+    with pytest.raises(NexTronError, match="was deleted before it was uploaded"):
+        client.jobs.wait_checkpoint("job_1", poll_interval=0)
+    with pytest.raises(NexTronError, match=r"was deleted at your request \(jobs.delete_checkpoint\)"):
         client.jobs.wait_checkpoint("job_1", poll_interval=0)
 
 
@@ -1006,10 +1010,14 @@ def test_an_id_cannot_change_the_route(make_client, bad):
 
 def test_nexcloud_alias_and_env_vars_with_nextron_fallback(monkeypatch):
     import nexcloud
+    import nextron_cloud
     from nextron_cloud import NexCloud, NexCloudError, NexTron, NexTronError
 
     assert nexcloud.NexCloud is NexTron and NexCloud is NexTron
     assert nexcloud.NexCloudError is NexTronError and NexCloudError is NexTronError
+    assert set(nexcloud.__all__) == set(nextron_cloud.__all__) and nexcloud.StorageError is nextron_cloud.StorageError
+    from nexcloud.data import prepare_file
+    assert prepare_file is nextron_cloud.data.prepare_file and nexcloud.experiments.sweep is nextron_cloud.experiments.sweep
 
     monkeypatch.delenv("NEXCLOUD_API_KEY", raising=False)
     monkeypatch.delenv("NEXTRON_API_KEY", raising=False)
@@ -1205,3 +1213,58 @@ def test_job_optimizer(make_client, optimizer):
     client.jobs.estimate(**draft)
     client.jobs.create(**draft)
     assert seen == [(f"/v1/training/{route}", {"optimizer": optimizer}) for route in ("estimate", "jobs")]
+
+
+def test_delete_checkpoint_asks_the_api_to_delete_it_and_a_refusal_says_why(make_client, monkeypatch, capsys):
+    from nextron_cloud import cli
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        if request.url.path.endswith("/job_busy/checkpoint"):
+            return httpx.Response(409, json={"detail": "inf_1 uses this checkpoint: delete it once that is over"})
+        if request.url.path.endswith("/job_old/checkpoint"):   # an API from before the route: only GET answers the path
+            return httpx.Response(405, json={"detail": "Method Not Allowed"})
+        return httpx.Response(204)
+    client = make_client(handler)
+    assert client.jobs.delete_checkpoint("job_1") is None
+    with pytest.raises(APIError) as refused:
+        client.jobs.delete_checkpoint("job_busy")
+    assert refused.value.status_code == 409 and "inf_1" in str(refused.value)
+    with pytest.raises(APIError) as older:
+        client.jobs.delete_checkpoint("job_old")
+    assert older.value.status_code == 405 and "cannot delete a job's checkpoint yet" in str(older.value)
+    assert seen.count(("DELETE", "/v1/training/jobs/job_old/checkpoint")) == 1   # not retried
+    monkeypatch.setenv("NEXTRON_API_KEY", "nk_test")
+    monkeypatch.setenv("NEXTRON_BASE_URL", "https://api.test")
+    cli.main(["jobs", "delete-checkpoint", "job_2"])
+    assert seen[0] == ("DELETE", "/v1/training/jobs/job_1/checkpoint") and seen[-1] == ("DELETE", "/v1/training/jobs/job_2/checkpoint")
+
+
+def test_delete_checkpoint_asked_again_is_204_again_and_an_unfinished_job_is_refused(make_client):
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        if request.url.path.endswith("/job_running/checkpoint"):
+            return httpx.Response(409, json={"detail": "only a job or RL run that is over has a checkpoint to delete"})
+        return httpx.Response(204)
+
+    client = make_client(handler)
+    assert client.jobs.delete_checkpoint("job_1") is None and client.jobs.delete_checkpoint("job_1") is None
+    with pytest.raises(APIError) as refused:
+        client.jobs.delete_checkpoint("job_running")
+    assert refused.value.status_code == 409 and "is over" in str(refused.value)
+    assert seen == ["/v1/training/jobs/job_1/checkpoint"] * 2 + ["/v1/training/jobs/job_running/checkpoint"]   # a 409 is not retried
+
+
+def test_delete_checkpoint_is_retried_after_a_transient_error(make_client):
+    answers = [httpx.Response(503), httpx.Response(204)]
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        return answers.pop(0)
+
+    assert make_client(handler).jobs.delete_checkpoint("job_1") is None
+    assert seen == [("DELETE", "/v1/training/jobs/job_1/checkpoint")] * 2 and answers == []

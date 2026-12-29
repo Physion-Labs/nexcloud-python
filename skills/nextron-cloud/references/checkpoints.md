@@ -19,7 +19,15 @@ client.jobs.download_checkpoint(job_id, f"checkpoints/{job_id}")
 - `include=["*.json", "*.jinja", "tokenizer*"]` (CLI `--include`, repeatable) downloads only matching files, e.g. the
   config and tokenizer without the weights. No matching file is an error, not an empty download.
 - Kept **30 days** after its upload (`expires`); afterwards `checkpoint` raises 410. Links last 6 hours, less when the checkpoint expires sooner; call again for new ones.
-- 409 means it is still uploading (`job.checkpoint["status"] == "uploading"`); wait.
+- To remove it sooner, `jobs.delete_checkpoint(job_id)` (CLI `nexcloud jobs delete-checkpoint ID`) deletes it for
+  good, permanently: it can no longer be downloaded, exported, served, resumed or trained from (410; an export 409, a
+  resume 422). Copies already downloaded, or exported to Hugging Face or S3, are yours and stay. An RL run's named saves
+  are not part of it and stay (serverless-rl.md).
+  - 204 means the deletion was accepted: the checkpoint is unusable at once, and its files are erased in the
+    background, retried until done. Asking again answers 204 again.
+  - 409 is a refusal, and its message says which one: the job or run is not over yet; the checkpoint is still uploading
+    (wait, then ask again); or a job, run or export uses it (the message names it; ask again once that is over).
+- `checkpoint` answers 409 while it is still uploading (`job.checkpoint["status"] == "uploading"`); wait.
 
 ## Copy to Hugging Face or S3
 
@@ -28,11 +36,11 @@ first. This is not `jobs.export` / `jobs export`, which save the job's record as
 
 ```bash
 # token from HF_TOKEN; without it, a hidden prompt
-nextron-cloud jobs export-checkpoint job_... --huggingface owner/name [--public] --wait
+nexcloud jobs export-checkpoint job_... --huggingface owner/name [--public] --wait
 # keys from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; without them, hidden prompts
-nextron-cloud jobs export-checkpoint job_... --s3 my-bucket --prefix runs/1/ [--region eu-west-1] [--endpoint-url https://...] --wait
-nextron-cloud jobs checkpoint-exports job_...            # every copy of this checkpoint, with its state
-nextron-cloud jobs wait-checkpoint-export job_... exp_...
+nexcloud jobs export-checkpoint job_... --s3 my-bucket --prefix runs/1/ [--region eu-west-1] [--endpoint-url https://...] --wait
+nexcloud jobs checkpoint-exports job_...            # every copy of this checkpoint, with its state
+nexcloud jobs wait-checkpoint-export job_... exp_...
 ```
 
 ```python
@@ -55,7 +63,7 @@ client.jobs.checkpoint_exports(job_id)                            # every copy, 
   each file written with its sha256, checked against the checkpoint's list.
 - The copy runs on NexCloud's side, so the script does not have to stay open while it runs.
 - One export of a checkpoint runs at a time, and an organisation has a limit on how many run at once: more is 429.
-  Once the checkpoint is gone (30 days after its upload), it is 409.
+  Once the checkpoint is gone (30 days after its upload, or deleted with `delete_checkpoint`), it is 409.
 
 ## What it is
 
@@ -136,7 +144,7 @@ reply = llm.chat.completions.create(
   differently from how it was trained.
 - **Compare against the base model** on the same held-out prompts, served the same way: that is the effect of the
   fine-tune. Use prompts that were not in the training data. `examples/compare_outputs.py` in the SDK's repository
-  (https://github.com/Physion-Labs/nextron-python/blob/main/examples/compare_outputs.py, not in the installed package)
+  (https://github.com/Physion-Labs/nexcloud-python/blob/main/examples/compare_outputs.py, not in the installed package)
   does it: serve both models, then `python examples/compare_outputs.py data/val.jsonl --ft http://localhost:8000/v1
   --base http://localhost:8001/v1` writes both answers next to the reference and prints exact-match rates.
 - Use the task's own metric (exact match, a test suite, a rubric scored by a judge model) on a fixed evaluation set,
@@ -155,8 +163,8 @@ Weights trained somewhere else, or downloaded from a job, can be where a job sta
 `.safetensors` files, then give the checkpoint's id as `from_job` ([training.md](training.md)).
 
 ```bash
-nextron-cloud checkpoints upload ./my-model --model qwen3.8-27b       # -> ckpt_...
-nextron-cloud jobs create --model qwen3.8-27b --dataset ds_... --param from_job=ckpt_... --yes
+nexcloud checkpoints upload ./my-model --model qwen3.8-27b       # -> ckpt_...
+nexcloud jobs create --model qwen3.8-27b --dataset ds_... --param from_job=ckpt_... --yes
 ```
 
 ```python
@@ -172,8 +180,8 @@ job = client.jobs.create(model="qwen3.8-27b", dataset_id=dataset.id, params={"fr
   either full-parameter training (`train_type: "full"`) or another LoRA run (`train_type: "lora"`).
 - Only the weights (and `adapter_config.json` for a LoRA adapter) are sent. Model config, tokenizer and chat template
   stay the base model's.
-- For the models that list `from_job` (`nextron-cloud models`).
-- A checkpoint is kept 30 days after its upload, five at a time, at no charge: `nextron-cloud checkpoints list`,
+- For the models that list `from_job` (`nexcloud models`).
+- A checkpoint is kept 30 days after its upload, five at a time, at no charge: `nexcloud checkpoints list`,
   `checkpoints delete ckpt_...`.
 - An inference run does not serve an uploaded checkpoint; it serves a job that trained from one.
 

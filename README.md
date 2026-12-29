@@ -1,13 +1,13 @@
-# nextron-cloud
+# nexcloud
 
-[Changelog](https://github.com/Physion-Labs/nextron-python/blob/main/CHANGELOG.md)
+[Changelog](https://github.com/Physion-Labs/nexcloud-python/blob/main/CHANGELOG.md)
 
-[![ci](https://github.com/Physion-Labs/nextron-python/actions/workflows/ci.yml/badge.svg)](https://github.com/Physion-Labs/nextron-python/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/nextron-cloud)](https://pypi.org/project/nextron-cloud/)
-[![Python](https://img.shields.io/pypi/pyversions/nextron-cloud)](https://pypi.org/project/nextron-cloud/)
+[![ci](https://github.com/Physion-Labs/nexcloud-python/actions/workflows/ci.yml/badge.svg)](https://github.com/Physion-Labs/nexcloud-python/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/nexcloud)](https://pypi.org/project/nexcloud/)
+[![Python](https://img.shields.io/pypi/pyversions/nexcloud)](https://pypi.org/project/nexcloud/)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Python SDK and CLI for [NexCloud](https://nexcloud.physionlabs.ai), which trains open models in two modes and
+Python SDK and CLI for [NexCloud](https://physionlabs.ai/nexcloud) ([docs](https://docs.physionlabs.ai/nexcloud/overview), [console](https://nexcloud.physionlabs.ai)), which trains open models in two modes and
 serves what it trained:
 
 - **Managed training**: one request (model + dataset + settings) fine-tunes a model and leaves a checkpoint to download:
@@ -21,10 +21,13 @@ serves what it trained:
   [inference guide](skills/nextron-cloud/references/inference.md).
 
 ```bash
-uv venv && uv pip install nextron-cloud                        # or, in a uv project: uv add nextron-cloud
+uv venv && uv pip install nexcloud                             # or, in a uv project: uv add nexcloud
 read -rs NEXCLOUD_API_KEY && export NEXCLOUD_API_KEY           # paste the key from the API keys page
-uv run nexcloud models                                         # (alias: nextron-cloud) what can be trained now, at what price
+uv run nexcloud models                                         # what can be trained now, at what price
 ```
+
+Upgrading from `nextron-cloud`: `pip uninstall nextron-cloud` first, or use a fresh environment. The two packages
+install the same files, so removing either one later breaks both.
 
 ### Serverless inference
 
@@ -48,10 +51,10 @@ For streaming or a fine-tuned model, see [inference.md](skills/nextron-cloud/ref
 
 ### Managed training
 
-Commands below are written as `nextron-cloud ...`; run them with `uv run` (or activate `.venv`).
+Commands below are written as `nexcloud ...`; run them with `uv run` (or activate `.venv`).
 
 ```python
-from nexcloud import NexCloud   # alias for: from nextron_cloud import NexTron
+from nexcloud import NexCloud
 
 client = NexCloud()
 dataset = client.datasets.wait(client.datasets.upload("train.jsonl").id)   # checked locally, then by the server
@@ -77,23 +80,23 @@ its GPUs (on example replies, on pairs of a preferred and a rejected reply, or w
 known answers) and leaves a checkpoint to download.
 
 Setup
-- Install the SDK with uv in this project: `uv venv && uv pip install nextron-cloud`
-  (in a uv project: `uv add nextron-cloud`). Run its commands with `uv run`, e.g.
-  `uv run nextron-cloud guide`.
-- Source and docs: https://github.com/Physion-Labs/nextron-python
-- My API key is in the environment variable NEXTRON_API_KEY. Never print it or write it into a file.
-- Before anything else run `uv run nextron-cloud guide` and read all of it. At each step read its topic too:
-  `nextron-cloud guide data`, `... media`, `... training`, `... rl`, `... dpo`, `... monitoring`,
+- Install the SDK with uv in this project: `uv venv && uv pip install nexcloud`
+  (in a uv project: `uv add nexcloud`). Run its commands with `uv run`, e.g.
+  `uv run nexcloud guide`.
+- Source and docs: https://github.com/Physion-Labs/nexcloud-python
+- My API key is in the environment variable NEXCLOUD_API_KEY. Never print it or write it into a file.
+- Before anything else run `uv run nexcloud guide` and read all of it. At each step read its topic too:
+  `nexcloud guide data`, `... media`, `... training`, `... rl`, `... dpo`, `... monitoring`,
   `... checkpoints`, `... inference`, `... serverless-rl`, `... api`. Follow its rules.
 
 The experiment
-- Model: ask me, or pick one from `nextron-cloud models` and tell me why.
+- Model: ask me, or pick one from `nexcloud models` and tell me why.
 - After reading the guide, ask me what I need before you prepare anything, a few questions at a time: what the
   model should do better; whether to train on my own data (a file or a Hugging Face link, and which fields are the
-  input and which the answer) or on one of the sample datasets (`nextron-cloud datasets list --sample --table`);
+  input and which the answer) or on one of the sample datasets (`nexcloud datasets list --sample --table`);
   how I will judge the result; and my budget. Suggest answers where you can, e.g. a held-out split of my data
   compared with the base model. If a reply can be checked against a known answer (math, multiple choice, short
-  exact answers), say whether reinforcement learning (`nextron-cloud guide rl`) fits better than example replies.
+  exact answers), say whether reinforcement learning (`nexcloud guide rl`) fits better than example replies.
 - Spend at most the budget I give you unless I approve more.
 
 How to work
@@ -103,7 +106,7 @@ How to work
   how long the data is: its tokens and longest sample, the model's max_seq_len and how many samples would be
   truncated. Wait for my yes. Never start a job I have not approved.
 - Give every job a name and a tag for this experiment.
-- While jobs run, watch them (`nextron-cloud jobs progress` / `jobs events`) and tell me at once if one fails or
+- While jobs run, watch them (`nexcloud jobs progress` / `jobs events`) and tell me at once if one fails or
   stalls.
 - When training ends, report loss and validation loss (reinforcement learning: the reward per round; preference
   pairs: the loss, and the answers on held-out prompts), what was charged, what you conclude, and what you would try next. Download checkpoints only when I ask.
@@ -130,7 +133,7 @@ The guide is written for people and coding agents alike, in [skills/nextron-clou
 - [examples/compare_outputs.py](examples/compare_outputs.py): answer held-out prompts with the fine-tuned and the base
   model side by side
 
-Claude Code: `/plugin install nextron-cloud --marketplace Physion-Labs/nextron-python` installs it as a skill.
+Claude Code: `/plugin install nexcloud --marketplace Physion-Labs/nexcloud-python` installs it as a skill.
 Other agents: point them at [AGENTS.md](AGENTS.md).
 
 ### Verify LoRA continuation
@@ -138,5 +141,5 @@ Other agents: point them at [AGENTS.md](AGENTS.md).
 With an approved GPU budget and a ready chat dataset, run
 `nextron verify --gpu --steps continue_merge --dataset-id ID --timeout 1500`.
 This starts two billable five-step Qwen3.5-4B jobs and downloads the merged model's
-JSON files to temporary storage. See the [verification guide](skills/nextron-cloud/references/api.md)
+JSON files to temporary storage. See the [verification guide](https://github.com/Physion-Labs/nexcloud-python/blob/main/docs/verify.md)
 for checkpoint checks and retention.

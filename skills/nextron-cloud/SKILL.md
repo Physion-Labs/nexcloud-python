@@ -1,6 +1,6 @@
 ---
-name: nextron-cloud
-description: Run fine-tuning experiments on NexCloud with the `nextron-cloud` Python SDK or CLI — choose a model, prepare and check JSONL training data, upload or import datasets from Hugging Face, estimate cost, start and watch training jobs, compare runs, download checkpoints and evaluate them. Use whenever the user wants to fine-tune, train, SFT or LoRA a model on NexCloud (formerly NexTron Cloud), prepare data for it, check on a NexCloud job, or run a training experiment. Also covers Serverless RL: running a user's own RL loop (this SDK's sample / train, or tinker / tinker-cookbook) on NexCloud's GPUs.
+name: nexcloud
+description: Run fine-tuning experiments on NexCloud with the `nexcloud` Python SDK or CLI — choose a model, prepare and check JSONL training data, upload or import datasets from Hugging Face, estimate cost, start and watch training jobs, compare runs, download checkpoints and evaluate them. Use whenever the user wants to fine-tune, train, SFT or LoRA a model on NexCloud (formerly NexTron Cloud), prepare data for it, check on a NexCloud job, or run a training experiment. Also covers Serverless RL: running a user's own RL loop (this SDK's sample / train, or tinker / tinker-cookbook) on NexCloud's GPUs.
 ---
 
 # NexCloud
@@ -18,9 +18,9 @@ NexCloud trains open models on its own GPUs, in two modes:
 Nothing heavy runs on the user's machine in either mode. Text everywhere; images and videos on a few models
 ([references/media.md](references/media.md)).
 
-Everything below works from Python (`from nextron_cloud import NexTron`) or the shell (`nextron-cloud ...`, every
-command prints JSON). Read the reference for each step when you reach it (`nextron-cloud guide <topic>` prints it,
-e.g. `nextron-cloud guide data`; this page is `nextron-cloud guide`):
+Everything below works from Python (`from nexcloud import NexCloud`) or the shell (`nexcloud ...`, every
+command prints JSON). Read the reference for each step when you reach it (`nexcloud guide <topic>` prints it,
+e.g. `nexcloud guide data`; this page is `nexcloud guide`):
 
 | step | read |
 |---|---|
@@ -40,25 +40,25 @@ e.g. `nextron-cloud guide data`; this page is `nextron-cloud guide`):
 ## Setup
 
 ```bash
-uv venv && uv pip install nextron-cloud   # in a uv project: uv add nextron-cloud
-read -rs NEXTRON_API_KEY && export NEXTRON_API_KEY   # paste the key, then Enter: not shown, not kept in history
-uv run nextron-cloud me              # works = ready; prints the organisation and its balance in US cents
+uv venv && uv pip install nexcloud   # in a uv project: uv add nexcloud
+read -rs NEXCLOUD_API_KEY && export NEXCLOUD_API_KEY   # paste the key, then Enter: not shown, not kept in history
+uv run nexcloud me              # works = ready; prints the organisation and its balance in US cents
 ```
 
-Use uv, not plain pip. Commands in this guide are written `nextron-cloud ...`: run them as `uv run nextron-cloud ...`
+Use uv, not plain pip. Commands in this guide are written `nexcloud ...`: run them as `uv run nexcloud ...`
 (Python as `uv run python ...`), or activate `.venv` first.
 
 No key yet: join the waitlist at https://nexcloud.physionlabs.ai. Once the account is open the owner signs in
 there, opens **API keys** (only an organisation owner can create one) and adds credit under
 **Billing**. Never print the key or write it into files you commit, and do not ask for it in chat or put it in a
-command line: the owner sets `NEXTRON_API_KEY` in their own terminal (as above) or in a secrets manager.
+command line: the owner sets `NEXCLOUD_API_KEY` in their own terminal (as above) or in a secrets manager.
 
 ## Rules
 
 1. **Jobs cost the owner money. Ask before starting one.** Run `jobs.estimate` with the exact arguments you will
    create with, tell the owner the cost (`credits` / 100 = US dollars), the model and the plan, and whether the data
    fits (the model's `max_seq_len`, the data's longest sample, `truncated_samples`), and wait for a yes.
-   The CLI enforces this: `nextron-cloud jobs create ...` without `--yes` prints the estimate and starts nothing.
+   The CLI enforces this: `nexcloud jobs create ...` without `--yes` prints the estimate and starts nothing.
 2. **Take models and limits from `client.models()`**, never from memory or this file: model ids, which methods each
    trains (`full`, `lora`, `grpo` for reinforcement learning, `dpo` for preference pairs; `interactive` is Serverless RL, `inference` serving), its `input` (images, videos) and `tools`, the longest sample per method, prices, GPU setups and whether one is free now.
    `jobs.estimate` runs the same checks as creating the job (it raises with the reason when the job would be refused)
@@ -68,11 +68,12 @@ command line: the owner sets `NEXTRON_API_KEY` in their own terminal (as above) 
 4. **Check data before uploading** (`check_file`, CLI `datasets check`) and read what the server reports after its
    check (`dataset.errors`, `dataset.tokens`).
 5. **Label every job**: `name=` says what the run tests, `tags=` groups runs (a sweep tags its jobs `sweep:<name>`).
-   `jobs.list()` returns the whole organisation's jobs, other members' included; `jobs.list(tag=...)` finds yours.
-   `nextron-cloud report --tag ...` compares them.
+   `jobs.list()` returns the whole organisation's jobs, other members' included (with a project's key, that project's); `jobs.list(tag=...)` finds yours.
+   `nexcloud report --tag ...` compares them.
 6. **Training and the checkpoint are separate steps.** `jobs.wait` returns when training is over; read the results
    then. The checkpoint uploads afterwards (minutes to an hour by model size) and stays downloadable for 30 days:
-   `jobs.wait_checkpoint` / `download_checkpoint` only when the owner needs the weights.
+   `jobs.wait_checkpoint` / `download_checkpoint` only when the owner needs the weights. Delete a checkpoint
+   (`jobs.delete_checkpoint`) only when the owner asks: it cannot be undone.
 7. **Poll slowly** (jobs every 30 s or more) and do not leave a job unwatched without telling the owner its id.
 8. Images (JPEG, PNG) and videos (MP4) train on the models listed in references/media.md, for organisations they
    are opened to; audio is refused.
@@ -80,10 +81,10 @@ command line: the owner sets `NEXTRON_API_KEY` in their own terminal (as above) 
 ## An experiment, end to end
 
 ```python
-from nextron_cloud import NexTron
-from nextron_cloud.data import prepare_file
+from nexcloud import NexCloud
+from nexcloud.data import prepare_file
 
-client = NexTron()
+client = NexCloud()
 
 # 1. Model: pick one that trains the method and length the data needs, and is free or has a short queue.
 for m in client.models():
@@ -114,18 +115,18 @@ client.jobs.download_checkpoint(job.id, f"checkpoints/{job.id}")
 The same from the shell:
 
 ```bash
-nextron-cloud models
-nextron-cloud datasets prepare tickets.csv --out-dir data --prompt-column ticket --response-column reply
-nextron-cloud datasets upload data/train.jsonl            # waits for the server's check
-nextron-cloud jobs create --model qwen3.8-27b --dataset ds_... --param train_type=lora --param learning_rate=1e-4 \
+nexcloud models
+nexcloud datasets prepare tickets.csv --out-dir data --prompt-column ticket --response-column reply
+nexcloud datasets upload data/train.jsonl            # waits for the server's check
+nexcloud jobs create --model qwen3.8-27b --dataset ds_... --param train_type=lora --param learning_rate=1e-4 \
     --name "support lora" --tag support-v1
 # -> prints the estimate (exit code 3); after the owner agrees, the same command with --yes
-nextron-cloud jobs progress job_...                       # phase, queue, ETA, upload bytes
-nextron-cloud jobs events job_... --follow                # state changes, steps, validation, checkpoint stages
-nextron-cloud sweep --name lr --model qwen3.8-27b --dataset ds_... --param train_type=lora \
+nexcloud jobs progress job_...                       # phase, queue, ETA, upload bytes
+nexcloud jobs events job_... --follow                # state changes, steps, validation, checkpoint stages
+nexcloud sweep --name lr --model qwen3.8-27b --dataset ds_... --param train_type=lora \
     --grid learning_rate=5e-5,1e-4,2e-4                    # estimates; --yes starts all of them
-nextron-cloud report --tag sweep:lr --table
-nextron-cloud jobs wait-checkpoint job_... && nextron-cloud jobs download job_... checkpoints/job_...
+nexcloud report --tag sweep:lr --table
+nexcloud jobs wait-checkpoint job_... && nexcloud jobs download job_... checkpoints/job_...
 ```
 
 A first run on new data should be a small one: `max_steps: 3` on the smallest GPU setup proves the data and settings

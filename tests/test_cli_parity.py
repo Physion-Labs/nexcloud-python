@@ -118,6 +118,7 @@ CASES = [
          (f"GET {JOB_PATH}/rollouts", dict(batches=[dict(id="b", created=1, prompts={"0": []}, items=[{"row": 0}])])),
          (f"POST {JOB_PATH}/rollouts/b/scores", {}), (f"GET {JOB_PATH}/rollouts", dict(batches=[])), ("GET " + JOB_PATH, DONE)),
     case("jobs checkpoint job_1", lambda c: c.jobs.checkpoint("job_1"), (f"GET {JOB_PATH}/checkpoint", CHECKPOINT)),
+    case("jobs delete-checkpoint job_1", lambda c: c.jobs.delete_checkpoint("job_1"), (f"DELETE {JOB_PATH}/checkpoint", None)),
     case("jobs download job_1 out --include *.json",
          lambda c: dict(path=str(c.jobs.download_checkpoint("job_1", "out", include=["*.json"]))),
          (f"GET {JOB_PATH}/checkpoint", CHECKPOINT | dict(files=[FILE, FILE | dict(name="skip.bin")])), ("GET " + STORAGE, b"x")),

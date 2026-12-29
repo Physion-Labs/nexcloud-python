@@ -3,7 +3,7 @@
 Reinforcement fine-tuning trains on prompts with a reward instead of replies to copy. It runs GRPO; the API calls it
 `train_type="grpo"`. This page is about that managed job: NexCloud runs the loop and a built-in reward scores the replies. To run your
 own loop with your own reward code, environments or tools, use Serverless RL
-([serverless-rl.md](serverless-rl.md), `nextron-cloud rl ...`).
+([serverless-rl.md](serverless-rl.md), `nexcloud rl ...`).
 
 A GRPO job trains on prompts, not on replies to copy. Each round it takes `batch_size` prompts, the model writes
 `num_generations` replies to each, a reward scores every reply, and the model learns from the difference between better
@@ -26,7 +26,7 @@ One kind per dataset: prompts with answers.
 - `answer` is a non-empty string (a number is kept as its text). With `messages`, the last message is the user's.
 - With `tools` ([data.md](data.md), on the models that take them) the messages may hold tool calls and results, and
   may end with a tool's result.
-- From columns: `nextron-cloud datasets prepare data.csv --prompt-column question --answer-column final`.
+- From columns: `nexcloud datasets prepare data.csv --prompt-column question --answer-column final`.
 - `check_file` reports `kind="rl"`; after upload `dataset.kind == "rl"` and `dataset.tokens[model]["max"]` is the
   longest prompt. It must be at most the method's `max_prompt_len`.
 - A file mixing chat samples and RL samples is refused. A `{"question", "answer"}` row is a chat sample (the answer is
@@ -56,7 +56,7 @@ def reward(item):                      # one reply; return a float (higher is be
 client.jobs.serve_rewards(job.id, reward)      # blocks; returns when training is over
 ```
 
-or `nextron-cloud jobs serve-rewards job_... reward.py:reward`. Put what the scorer needs in each sample's `answer` and
+or `nexcloud jobs serve-rewards job_... reward.py:reward`. Put what the scorer needs in each sample's `answer` and
 optional `metadata` (any JSON value: test cases, a rubric; integers are kept exactly, but `NaN`, `Infinity` and
 numbers beyond the float range are refused at upload, naming the line and the key); `row` is the sample's position in
 the dataset. A dataset uploaded
@@ -77,7 +77,7 @@ starts (`REWARD_SAMPLE_INVALID`, naming the row and where it is). Replace it in 
 - The time your scorer takes adds to every round. When it is slow, score a batch's replies in parallel: a thread pool
   over `batch.items` with `jobs.rollouts` and `jobs.score`. Run one scorer per job: each takes the oldest batch waiting,
   so a second one repeats the work, and its different scores for a batch already scored are refused.
-- Replies arrive in batches, one per GPU per round (`jobs.rollouts(id)` lists those waiting, `jobs.score(id, batch,
+- Replies arrive in batches, one per GPU per round (`jobs.rollouts(id)` lists those waiting, `jobs.score(id, batch.id,
   scores)` answers one: what `serve_rewards` does). Scores are numbers from -1,000,000 to 1,000,000, one per reply, in order (422 otherwise; text and `true`/`false` are
   refused, which `serve_rewards` avoids by passing each through `float()`).
   Posting the same scores again changes nothing; different scores for a batch already scored get 409 (`APIError`,
@@ -116,7 +116,7 @@ constant learning rate, no warmup, no weight decay.
 `num_train_epochs`, `max_seq_len`, `val_dataset_id` and `eval_steps` do not apply and are refused.
 
 ```bash
-nextron-cloud jobs create --model qwen3.8-27b --dataset ds_... --param train_type=grpo --param reward=boxed \
+nexcloud jobs create --model qwen3.8-27b --dataset ds_... --param train_type=grpo --param reward=boxed \
     --param max_steps=3 --name "math grpo smoke" --tag math-rl     # prints the estimate; --yes to start
 ```
 

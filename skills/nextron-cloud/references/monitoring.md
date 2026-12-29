@@ -17,8 +17,8 @@ training is over. A succeeded job's checkpoint then uploads (`checkpoint.status`
   few tokens per GPU, a GPU out of memory.
 - `health`: warnings about how training goes (`LOSS_FLAT`, `LOSS_NAN`, `VALIDATION_LOSS_RISING`, `GPUS_IDLE`,
   `THROUGHPUT_DROP`).
-- `failure`: for a failed job, `code`, `what`, `why`, `fix` and `retry` (settings likely to pass), as in
-  [troubleshooting.md](troubleshooting.md#when-a-job-fails).
+- `failure`: for a failed job, `code`, `what`, `why`, `fix` and `retry` (settings likely to pass); see
+  [When a job fails](#when-a-job-fails).
 - `tokens_trained`: what the job is charged for.
 - `metrics`: the latest step (`step`, `total_steps`, `loss`, `tokens_per_s_per_gpu`, ...).
 - `checkpoint`: `{"status": "uploading" | "ready", "step", "files", "bytes"}` once it is being saved.
@@ -85,7 +85,7 @@ manifest exists only once the checkpoint is uploaded (`jobs.manifest` answers 40
 
 ## Cancelling
 
-`nextron-cloud report JOB_ID ...` (or `--tag`) puts several jobs side by side.
+`nexcloud report JOB_ID ...` (or `--tag`) puts several jobs side by side.
 
 `jobs.cancel(job_id)`: a queued job is cancelled at once; a running one stops soon after. A cancelled job
 leaves **no checkpoint** and pays for the tokens trained before it stopped. There are no intermediate checkpoints:
@@ -95,10 +95,12 @@ only a job that finishes all its steps has one.
 
 `job.error` is short ("training job failed; see the logs"). Then:
 
-1. `job.notices`: an `error` notice names the cause when it is known (`GPU_OUT_OF_MEMORY`, with the fix).
-2. The last 50 log lines: `list(client.jobs.logs(job_id))[-50:]`. Look for `Error`, `Traceback`, `out of memory`.
-3. Out of memory: a smaller `batch_size` or `max_seq_len` (or the model's long-context version for long samples).
-4. Anything else, or a failure that repeats with the same settings: report it to Physion Labs with the job id. A
+1. `jobs.get(id).failure`: what happened (`what`), why (`why`), what to do (`fix`) and, where a change would likely
+   pass, the settings to retry with (`retry`). `code` is `UNKNOWN` when no known cause matches.
+2. `job.notices`: an `error` notice names the cause when it is known (`GPU_OUT_OF_MEMORY`, with the fix).
+3. The last 50 log lines: `list(client.jobs.logs(job_id))[-50:]`. Look for `Error`, `Traceback`, `out of memory`.
+4. Out of memory: a smaller `batch_size` or `max_seq_len` (or the model's long-context version for long samples).
+5. Anything else, or a failure that repeats with the same settings: report it to Physion Labs with the job id. A
    failed job is not charged; retrying it is the owner's call.
 
 ## Errors from the API
@@ -107,7 +109,7 @@ only a job that finishes all its steps has one.
 
 | status | meaning | what to do |
 |---|---|---|
-| 401 | key missing, wrong or revoked (for example, when its creator stopped being an Owner) | check `NEXTRON_API_KEY`. If revoked, have a current Owner create a new key and update the variable |
+| 401 | key missing, wrong or revoked (for example, when its creator stopped being an Owner) | check `NEXCLOUD_API_KEY`. If revoked, have a current Owner create a new key and update the variable |
 | 402 `insufficient_balance` | the balance does not cover the estimate | the owner adds credit (website, Billing) |
 | 402 `hard_cap_reached` | the job would pass the organisation's monthly hard cap | an owner raises the cap (website, Billing, Budget) |
 | 403 | the key cannot do this (keys and billing are website-only) | |

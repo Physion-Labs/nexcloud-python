@@ -7,7 +7,7 @@ this page is about preparing it. Sample datasets, which every account can train 
 model without preparing data:
 
 ```bash
-nextron-cloud datasets list --sample --table --model qwen3.8-27b
+nexcloud datasets list --sample --table --model qwen3.8-27b
 ```
 
 lists each one's samples, tokens and longest sample for that model, and how many samples are over the model's
@@ -67,20 +67,20 @@ thinking mode shows in its chat template (`chat_template.jinja` in a checkpoint)
 From a file (`.csv`, `.jsonl`, `.json`) to `train.jsonl` + `val.jsonl`, shuffled, unusable rows left out and counted:
 
 ```bash
-nextron-cloud datasets prepare tickets.csv --out-dir data --prompt-column ticket --response-column reply \
+nexcloud datasets prepare tickets.csv --out-dir data --prompt-column ticket --response-column reply \
     --system "You are our support agent." --val-fraction 0.1
 ```
 
 Repeat `--prompt-column` to join several columns into the user message (blank line between, empty ones skipped), e.g.
 `--prompt-column question --prompt-column context`.
 
-(`prepare_file(...)` in `nextron_cloud.data` does the same from Python.) Without the column options, each row must
+(`prepare_file(...)` in `nexcloud.data` does the same from Python.) Without the column options, each row must
 already be in one of the formats above. Read `skipped` and `errors` in its output before uploading.
 
 For anything else, build the rows yourself:
 
 ```python
-from nextron_cloud import check_file, to_messages, write_jsonl
+from nexcloud import check_file, to_messages, write_jsonl
 
 messages = to_messages({"question": "2+2?", "answer": "4"})     # one sample; ValueError says what is wrong
 count = write_jsonl(rows, "train.jsonl")                         # any accepted format in, "messages" JSONL out
@@ -95,7 +95,7 @@ result = check_file("train.jsonl")                               # the server's 
 
 ```python
 import csv, random
-from nextron_cloud import write_jsonl
+from nexcloud import write_jsonl
 
 with open("tickets.csv", newline="", encoding="utf-8") as f:
     rows = [{"messages": [{"role": "system", "content": "You are our support agent."},
@@ -167,7 +167,7 @@ Samples may hold images and videos on some models: the format, limits, video set
 ## Tool calls
 
 A chat sample may use tools, in OpenAI's chat format. One dataset trains any model that takes tools:
-`nextron-cloud models` lists them with `"tools": true` (Qwen4-35B-A3B, Qwen3.8 and Qwen3.5/3.6, DeepSeek-V4.1-Flash,
+`nexcloud models` lists them with `"tools": true` (Qwen4-35B-A3B, Qwen3.8 and Qwen3.5/3.6, DeepSeek-V4.1-Flash,
 Olmo-3-7B except Think). A job on another model refuses a dataset with tool calls.
 
 ```json

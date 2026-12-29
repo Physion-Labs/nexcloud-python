@@ -15,7 +15,7 @@ permissions:
 jobs:
   # Tests and the build run without the PyPI token; only the publish job below gets it.
   build:
-    if: github.repository == 'Physion-Labs/nextron-python'
+    if: github.repository == 'Physion-Labs/nexcloud-python'
     runs-on: ubuntu-latest
     outputs:
       sums: ${{ steps.freeze.outputs.sums }}

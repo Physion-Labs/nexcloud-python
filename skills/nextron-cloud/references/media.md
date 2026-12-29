@@ -9,7 +9,7 @@
 
 They train with SFT (full or LoRA) and RFT, and go in Serverless RL prompts (serverless-rl.md). Not yet: DPO. A job
 whose training set has images takes a validation set with images and videos too; none of its samples may be longer than
-the job trains. `nextron-cloud models` lists `image` / `video` in the `input` of the models that take them.
+the job trains. `nexcloud models` lists `image` / `video` in the `input` of the models that take them.
 
 ## The format
 
@@ -44,9 +44,9 @@ ffmpeg -i long.mp4 -c:v libx264 -an -f segment -segment_time 60 -reset_timestamp
 ## End to end
 
 ```bash
-nextron-cloud datasets check data/train.jsonl     # reads every image header and every video's MP4 boxes, locally
-nextron-cloud datasets upload data/train.jsonl    # packs the JSONL and every file it names into one upload
-nextron-cloud jobs create --model qwen3.8-27b --dataset ds_... --param video_fps=2 --param video_max_frames=60
+nexcloud datasets check data/train.jsonl     # reads every image header and every video's MP4 boxes, locally
+nexcloud datasets upload data/train.jsonl    # packs the JSONL and every file it names into one upload
+nexcloud jobs create --model qwen3.8-27b --dataset ds_... --param video_fps=2 --param video_max_frames=60
 # -> the estimate, with the video settings (`video`) and the dataset's tokens at them; add --yes to start
 ```
 
@@ -55,7 +55,7 @@ nextron-cloud jobs create --model qwen3.8-27b --dataset ds_... --param video_fps
 - `datasets prepare` and `write_jsonl` keep samples with images or videos as they are (`prepare` rewrites the paths
   for its output folder, and links or copies a file from outside that folder into its `media/` folder).
 - A runnable example, data to trained model:
-  [nextron-cookbook's `video_sft`](https://github.com/Physion-Labs/nexcloud-cookbook/tree/main/recipes/video_sft).
+  [nexcloud-cookbook's `video_sft`](https://github.com/Physion-Labs/nexcloud-cookbook/tree/main/recipes/video_sft).
 
 ## What training reads
 
@@ -74,8 +74,8 @@ screenshot is read at about 960 x 544). A full or LoRA job or an RL run on `qwen
 `qwen3.5-35b-a3b-base`, `qwen3.5-9b`, `qwen3.5-9b-base` or `qwen3.5-4b` can raise it:
 
 ```bash
-nextron-cloud jobs create --model qwen4-35b-a3b --dataset ds_... --param image_tokens=2048
-nextron-cloud rl start --model qwen4-35b-a3b --max-hours 2 --images --image-tokens 2048
+nexcloud jobs create --model qwen4-35b-a3b --dataset ds_... --param image_tokens=2048
+nexcloud rl start --model qwen4-35b-a3b --max-hours 2 --images --image-tokens 2048
 ```
 
 | `image_tokens` | a 1920 x 1080 image | a 1280 x 720 image |
@@ -126,7 +126,7 @@ settings; the estimate counts them at the job's.
 | a video, Gemma defaults (32 frames, 70) | about 2,500 |
 
 So 1,000 such 30-second clips at the Qwen defaults are about 10M tokens an epoch: about $10 on `qwen3.8-27b` at $1.00
-per million tokens (take the price from `nextron-cloud models`).
+per million tokens (take the price from `nexcloud models`).
 
 ## Serve the trained model
 

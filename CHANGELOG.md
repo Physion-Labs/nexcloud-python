@@ -2,6 +2,37 @@
 
 <!-- towncrier release notes start -->
 
+## [0.4.0] - 2026-12-29
+
+
+### Changes
+
+- The package is now `nexcloud` on PyPI (`pip install nexcloud`), with the `nexcloud` command, `from nexcloud import NexCloud`,
+  `nexcloud.data`, `nexcloud.experiments` and `NEXCLOUD_API_KEY`; the repository is `Physion-Labs/nexcloud-python`. Code
+  written for `nextron_cloud`, the `nextron-cloud` / `nextron` commands and `NEXTRON_API_KEY` keep working. Uninstall `nextron-cloud`
+  before installing `nexcloud` (or use a fresh environment): the two install the same files.
+
+## [0.3.2] - 2026-12-28
+
+
+### Features
+
+- Delete a finished job's or RL run's checkpoint for good with `client.jobs.delete_checkpoint(job_id)` or
+  `nextron-cloud jobs delete-checkpoint ID` ([checkpoints](skills/nextron-cloud/references/checkpoints.md)). Copies already
+  exported to Hugging Face or S3, and an RL run's named saves, stay.
+  It needs a NexCloud API that has `DELETE /v1/training/jobs/{id}/checkpoint`: an older server answers 405, raised as an
+  `APIError` that says the server needs a newer API. A refusal is a 409 `APIError`: the checkpoint is still uploading, or a
+  job, run or export uses it. `jobs.wait_checkpoint` now raises "…'s checkpoint was deleted at your request
+  (jobs.delete_checkpoint)" for a checkpoint its owner deleted, for anyone matching the old message.
+
+### Changes
+
+- Point PyPI `Homepage` and `README.md` to `https://physionlabs.ai/nexcloud`, and add `Documentation` and `Console` project URLs.
+
+### Fixes
+
+- Guide: the API reference ([api](https://github.com/Physion-Labs/nextron-python/blob/main/skills/nextron-cloud/references/api.md)) matches the SDK's signatures: keyword-only arguments are marked with `*` in every row, `datasets.latest` takes `dataset` and `datasets.upload_images` takes `images`, `jobs.rollouts` returns a list of batches and `jobs.score` takes a batch's id, `rl.start` lists its LoRA and optimizer options, and `rl.saves`, `save`, `download_save`, `keep_save` and `delete_save` are described. It also says what `jobs.billing` returns for a run billed by time. The notes on `nextron verify` moved from the API reference to `docs/verify.md`, so `nextron-cloud guide api` no longer prints them. Arguments carry the SDK's names (`job_id`, `run_id`, `dataset_id`, `checkpoint_id`, `ticket_id`; the reference said `id`, which raises `TypeError` as a keyword), and the ones it left out are listed. The training guide's example of a LoRA job from another job's model uses `--param train_type=lora` (the CLI has no `--method`). The guide and docstrings give the links' lifetimes as the service sets them: up to 6 hours for the files of a checkpoint or a save, 15 minutes for a dataset.
+
 ## [0.3.1] - 2026-12-24
 
 ### Features

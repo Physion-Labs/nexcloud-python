@@ -97,7 +97,7 @@ likely pass, the settings to retry with (`retry`); the console's Retry button us
 | `REWARD_BATCH_TOO_LARGE` | one GPU's replies of a remote-reward round, each with its sample's `metadata`, came to over 64 MB ([rl.md](rl.md#your-own-reward-remote)) | train with a smaller `batch_size` or `max_completion_length`, or keep less in each sample's `metadata` |
 | `REWARD_SAMPLE_INVALID` | a sample's prompt or `metadata` holds `NaN`, `Infinity` or a number beyond the float range, which JSON cannot carry to your reward script; the job did not start ([rl.md](rl.md#your-own-reward-remote)) | use finite numbers or text where the error says, upload the dataset again and run the job on it |
 | `OUR_FAULT` | a GPU server, the network or storage failed on our side, or a remote-reward round was held up on our side | run it again with the same settings |
-| `UNKNOWN` | the log does not tell the cause | read the error and the logs ([monitoring.md](monitoring.md#when-a-job-fails)); ask us if it is not clear |
+| `UNKNOWN` | no known cause matches | read the error and the logs ([monitoring.md](monitoring.md#when-a-job-fails)); ask us if it is not clear |
 
 A failed job shows a `resumable_step` for 7 days after it ended, while its save is kept: within them, `jobs.resume(id)`
 starts a new job from that save. A job whose node fails goes back in the queue once by itself, and goes on from its last
@@ -106,8 +106,8 @@ repeats with the same settings: ask us with the job id.
 
 ## After a job
 
-**The checkpoint download answers 410.** A checkpoint is kept 30 days after its upload, then deleted. Download it before
-then ([checkpoints.md](checkpoints.md)).
+**The checkpoint download answers 410.** A checkpoint is kept 30 days after its upload, then deleted, or sooner if its
+owner deleted it (`jobs.delete_checkpoint`). Download it before then ([checkpoints.md](checkpoints.md)).
 
 **A cancelled job has no checkpoint.** Only a job that finishes all its steps saves one; a cancelled job pays for the
 tokens it trained.

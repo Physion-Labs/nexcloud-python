@@ -83,6 +83,8 @@ class Jobs:
         job = poll(lambda: self.get(job_id), _checkpoint_settled, timeout, poll_interval)
         if job.state != "succeeded":
             raise NexTronError(f"{job_id} {job.state}; only a succeeded job has a checkpoint")
+        if (job.checkpoint or {}).get("by") == "owner":
+            raise NexTronError(f"{job_id}'s checkpoint was deleted at your request (jobs.delete_checkpoint)")
         if (job.checkpoint or {}).get("status") == "deleted":
             raise NexTronError(f"{job_id}'s checkpoint was deleted before it was uploaded")
         if not job.checkpoint_ready:
@@ -162,8 +164,19 @@ class Jobs:
                 time.sleep(poll_interval)
 
     def checkpoint(self, job_id: str) -> Checkpoint:
-        """The trained model's files with 24-hour links. Checkpoints are kept 30 days after training."""
+        """The trained model's files with links of up to 6 hours. Checkpoints are kept 30 days after their upload."""
         return Checkpoint.model_validate(self._client._get(f"/v1/training/jobs/{job_id}/checkpoint"))
+
+    def delete_checkpoint(self, job_id: str) -> None:
+        """Delete a finished job's checkpoint for good: afterwards it cannot be downloaded, exported, served, resumed or
+        trained from. 409 while it is still uploading, or while a job, run or export uses it. Copies already downloaded
+        or exported (Hugging Face, S3), and an RL run's named saves, are not affected. Asking again is fine."""
+        try:
+            self._client._request("DELETE", f"/v1/training/jobs/{job_id}/checkpoint", retry=True)   # asking again is safe
+        except APIError as error:
+            if error.status_code == 405:   # an API from before this route: only GET answers that path
+                raise APIError(405, "this server cannot delete a job's checkpoint yet: it needs a newer NexCloud API", body=error.body) from error
+            raise
 
     def download_checkpoint(self, job_id: str, dest: str | os.PathLike[str], *, include: builtins.list[str] | None = None) -> Path:
         """Download the checkpoint into `dest` and check every file's sha256. `include`: only the files matching one of
